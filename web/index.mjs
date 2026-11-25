@@ -27,6 +27,7 @@ function signalBars(model) {
 }
 
 // src/adapters/types.ts
+var editorSelector = '[contenteditable]:not([contenteditable="false"]), textarea, [role="textbox"]';
 var ownSelector = '[data-mtp-owned], [data-cx-web-ext-mount="model-tier-picker"]';
 function nativeChildren(parent) {
   return Array.from(parent.children).filter((child) => !child.matches(ownSelector));
@@ -177,9 +178,10 @@ function createWebProbe() {
   return (warn, records = []) => {
     const result = [];
     for (const card of document.querySelectorAll("[data-composer-card]")) {
+      if (card.closest(editorSelector)) continue;
       const candidates = Array.from(card.querySelectorAll(
         'button[aria-haspopup="menu"][aria-expanded][aria-busy][title]'
-      )).filter((b) => /^(?:Select model, current |选择模型，当前 )/.test(b.getAttribute("aria-label") ?? "") && b.closest("[data-composer-card]") === card);
+      )).filter((b) => !b.closest(editorSelector) && /^(?:Select model, current |选择模型，当前 )/.test(b.getAttribute("aria-label") ?? "") && b.closest("[data-composer-card]") === card);
       const trigger = candidates[0];
       const sessionNode = card.closest("[data-conversation-session]");
       const session = sessionNode?.getAttribute("data-conversation-session");
@@ -647,9 +649,216 @@ function createTriggerBadge(initial) {
   } };
 }
 
+// src/adapters/mutations.ts
+var aControl = "[data-codexhost-model-control], [data-codexhost-agent-control]";
+var bTrigger = 'button[data-composer-navigation-target="reasoning"]';
+var cCard = "[data-composer-card]";
+var modelPortal = '[id$="-menu"]';
+var discovery = {
+  A: aControl + ', [id$="-model-menu"], [id$="-model-submenu"]',
+  B: bTrigger,
+  C: cCard + ", " + modelPortal + ', [data-harness-id], [data-row-key^="session:"]'
+};
+var cToggle = 'button[aria-haspopup="menu"]';
+var modelLabel = /^(?:Select model(?:$|, current )|选择模型(?:$|，当前 ))/;
+var harnessLabel = /^(?:Select Harness(?:$|, current )|选择 Harness(?:$|，当前 ))/;
+var cardAttrs = ["aria-haspopup", "aria-label"];
+var identityAttrs = ["data-harness-id", "data-row-key", "data-conversation-session", "role"];
+var triggerAttrs = ["aria-expanded", "aria-controls"];
+var anchorAttrs = {
+  A: ["data-codexhost-model-control", "data-codexhost-agent-control", "id", "lang"],
+  B: ["data-composer-navigation-target", "data-codex-composer-root"],
+  C: ["data-composer-card", "data-conversation-session", "data-harness-id", "data-row-key", "id", "lang"]
+};
+var pickerAttrs = [
+  ...triggerAttrs,
+  "aria-checked",
+  "aria-busy",
+  "aria-disabled",
+  "aria-label",
+  "aria-haspopup",
+  "hidden",
+  "disabled",
+  "role",
+  "title",
+  "id",
+  "style",
+  "popover",
+  "data-state",
+  "data-agent",
+  "src",
+  "data-catalog-signature",
+  "data-thinking-option-id",
+  "data-model-id",
+  "data-codexhost-model-thinking",
+  "data-codexhost-retry-models"
+];
+var scopeAttrs = { picker: pickerAttrs, trigger: triggerAttrs, identity: identityAttrs, card: cardAttrs };
+function collect(surface) {
+  const roots = /* @__PURE__ */ new Map();
+  function add(el, kind) {
+    if (el && !el.closest(editorSelector)) roots.set(el, kind);
+  }
+  if (surface === "A") {
+    for (const control of document.querySelectorAll(aControl)) {
+      if (control.closest(editorSelector)) continue;
+      add(control, "picker");
+      const id = control.getAttribute("data-codexhost-model-control");
+      if (id) for (const suffix of ["-model-menu", "-model-submenu"]) {
+        const menu = document.getElementById(id + suffix);
+        if (menu?.parentElement === document.body) add(menu, "picker");
+      }
+    }
+  } else if (surface === "B") {
+    for (const el of document.querySelectorAll("[data-codex-composer-root] " + bTrigger)) add(el, "trigger");
+  } else {
+    for (const card of document.querySelectorAll(cCard)) {
+      if (card.closest(editorSelector)) continue;
+      add(card, "card");
+      for (const trigger of card.querySelectorAll(cToggle)) {
+        if (trigger.closest(editorSelector)) continue;
+        const label = trigger.getAttribute("aria-label") ?? "";
+        if (harnessLabel.test(label)) {
+          add(trigger, "picker");
+          continue;
+        }
+        if (!modelLabel.test(label)) continue;
+        add(trigger, "picker");
+        const portal = document.getElementById(trigger.getAttribute("aria-controls") ?? "");
+        if (portal?.parentElement === document.body) add(portal, "picker");
+      }
+      const session = card.closest("[data-conversation-session]");
+      add(session, "identity");
+      const id = session?.getAttribute("data-conversation-session");
+      if (!id) continue;
+      for (const row of document.querySelectorAll('[data-row-key="' + CSS.escape("session:" + id) + '"]')) {
+        add(row, "identity");
+        for (const icon of row.querySelectorAll("[data-harness-id]")) add(icon, "identity");
+      }
+    }
+  }
+  return roots;
+}
+function containsAnchor(nodes, selector) {
+  for (const node of nodes) {
+    if (!(node instanceof Element) || node.matches(editorSelector) || node.matches(ownSelector)) continue;
+    if (node.matches(selector) || node.firstElementChild && node.querySelector(selector)) return true;
+  }
+  return false;
+}
+function mayChangeRoots(s, roots, r, el) {
+  if (r.type === "childList") {
+    const selector = s === "C" && el.closest(cCard) ? discovery.C + ", " + cToggle : discovery[s];
+    return containsAnchor(r.addedNodes, selector) || containsAnchor(r.removedNodes, selector);
+  }
+  const attr = r.attributeName;
+  if (!attr) return false;
+  if (s === "A") return attr === "data-codexhost-model-control" || attr === "data-codexhost-agent-control" || attr === "id" && (/-model-(sub)?menu$/.test(el.id) || /-model-(sub)?menu$/.test(r.oldValue ?? ""));
+  if (s === "B") return attr === "data-composer-navigation-target" || attr === "data-codex-composer-root";
+  if ((attr === "aria-controls" || cardAttrs.includes(attr)) && el.matches("button") && el.closest(cCard)) {
+    const label = el.getAttribute("aria-label") ?? "";
+    const old = attr === "aria-label" ? r.oldValue ?? "" : "";
+    return modelLabel.test(label) || harnessLabel.test(label) || modelLabel.test(old) || harnessLabel.test(old);
+  }
+  if (attr === "data-harness-id" || attr === "data-row-key") {
+    const row = el.closest("[data-row-key]");
+    if (roots.has(el) || row && roots.has(row)) return true;
+    if (attr !== "data-row-key") return false;
+    const key = el.getAttribute(attr);
+    for (const [node, scope] of roots) if (scope === "identity" && node.hasAttribute("data-conversation-session") && key === "session:" + node.getAttribute("data-conversation-session")) return true;
+    return false;
+  }
+  return attr === "data-composer-card" || attr === "data-conversation-session" && (roots.has(el) || !!el.querySelector(cCard)) || attr === "id" && (el.id.endsWith("-menu") || r.oldValue?.endsWith("-menu"));
+}
+function inScope(roots, r, target) {
+  const kind = roots.get(target);
+  if (r.type === "attributes") {
+    if (kind === "card") return false;
+    if (kind === "identity") return identityAttrs.includes(r.attributeName);
+    if (kind === "trigger") return triggerAttrs.includes(r.attributeName);
+  }
+  for (let el = target; el; el = el.parentElement) {
+    if (roots.get(el) !== "picker") continue;
+    const own = target.closest(ownSelector);
+    if (own) return r.type === "childList" && target.matches(".mtp-mount, .mtp-slot") && !!r.removedNodes.length;
+    if (r.type === "childList") {
+      for (const node of r.removedNodes) if (!(node instanceof Element) || !node.matches(editorSelector)) return true;
+      for (const node of r.addedNodes) if (!(node instanceof Element) || !node.matches(ownSelector + ", " + editorSelector)) return true;
+      return false;
+    }
+    return r.type === "characterData" || pickerAttrs.includes(r.attributeName);
+  }
+  return false;
+}
+function createPickerObserver() {
+  const subscriptions = /* @__PURE__ */ new Set();
+  const observer = new MutationObserver(dispatch);
+  function dispatch(records) {
+    let rebind = false;
+    for (const sub of subscriptions) {
+      const selected = [];
+      let refresh = false;
+      for (const r of records) {
+        const el = r.target instanceof Element ? r.target : r.target.parentElement;
+        if (!el || el.closest(editorSelector)) continue;
+        if (inScope(sub.roots, r, el) || sub.surface !== "B" && r.target === document.documentElement && r.attributeName === "lang") selected.push(r);
+        if (!refresh && !el.closest(ownSelector) && mayChangeRoots(sub.surface, sub.roots, r, el)) refresh = true;
+      }
+      if (refresh) {
+        const next = collect(sub.surface);
+        if (next.size !== sub.roots.size || [...next].some(([el, kind]) => sub.roots.get(el) !== kind)) {
+          sub.roots = next;
+          rebind = true;
+          sub.deliver(selected);
+          continue;
+        }
+      }
+      if (selected.length) sub.deliver(selected);
+    }
+    if (rebind) bind();
+  }
+  function bind() {
+    observer.disconnect();
+    if (!subscriptions.size) return;
+    const attrs = /* @__PURE__ */ new Set();
+    for (const { surface } of subscriptions) {
+      for (const name of anchorAttrs[surface]) attrs.add(name);
+    }
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [...attrs],
+      attributeOldValue: true
+    });
+    for (const { roots } of subscriptions) for (const [el, kind] of roots) {
+      const picker = kind === "picker";
+      observer.observe(el, {
+        childList: picker,
+        subtree: picker || kind === "card",
+        characterData: picker,
+        attributes: true,
+        attributeFilter: scopeAttrs[kind],
+        attributeOldValue: true
+      });
+    }
+  }
+  return (surface, deliver) => {
+    dispatch(observer.takeRecords());
+    const sub = { surface, deliver, roots: collect(surface) };
+    subscriptions.add(sub);
+    bind();
+    return () => {
+      subscriptions.delete(sub);
+      dispatch(observer.takeRecords());
+      bind();
+    };
+  };
+}
+
 // src/adapters/runtime.ts
 function webDom(api) {
-  return { api, mount(child, parent, position) {
+  return { api, observe: createPickerObserver(), mount(child, parent, position) {
     const result = api.dom.mount(parent, position);
     if (!result) throw new Error("Unavailable extension mount");
     child.dataset.mtpOwned = "";
@@ -736,20 +945,6 @@ function presentPicker(initial, host, select) {
     }
   };
 }
-function elementOf(node) {
-  return node instanceof Element ? node : node.parentElement;
-}
-function relevant(record) {
-  const target = elementOf(record.target);
-  if (!target) return false;
-  if (target.closest(ownSelector)) {
-    return record.type === "childList" && target.matches(".mtp-mount, .mtp-slot") && record.removedNodes.length > 0;
-  }
-  if (record.type === "childList" && !record.removedNodes.length && record.addedNodes.length) {
-    return Array.from(record.addedNodes).some((node) => !(node instanceof Element && node.matches(ownSelector)));
-  }
-  return record.type !== "attributes" || !record.attributeName?.startsWith("data-cx-model-tier-picker-") && !record.attributeName?.startsWith("data-cx-ext-model-tier-picker-");
-}
 function changedNative(next, old, records) {
   if (old.busy !== next.busy || old.tiers.currentId !== next.tiers.currentId || old.sliderParent !== next.sliderParent || old.tiers.autoOption?.id !== next.tiers.autoOption?.id || old.tiers.autoOption?.nativeLabel !== next.tiers.autoOption?.nativeLabel || old.tiers.stops.length !== next.tiers.stops.length || old.tiers.stops.some((tier, i) => tier.id !== next.tiers.stops[i]?.id || tier.nativeLabel !== next.tiers.stops[i]?.nativeLabel)) return true;
   return records.some((r) => (next.trigger.contains(r.target) || next.sliderParent?.contains(r.target) || next.marks.some(([n, name]) => name === "hidden" && n.contains(r.target))) && !(r.type === "childList" && Array.from(r.removedNodes).length && !r.addedNodes.length && Array.from(r.removedNodes).every((n) => n instanceof Element && n.matches(ownSelector))));
@@ -802,16 +997,17 @@ function startPicker(surface, probe, host) {
       }
     }
   }
-  const observer = new MutationObserver((records) => {
-    for (const r of records) if (relevant(r)) pending.push(r);
-    if (stopped || !pending.length || frame !== void 0) return;
+  let unsubscribe;
+  function schedule(records) {
+    for (const record of records) pending.push(record);
+    if (stopped || frame !== void 0) return;
     frame = requestAnimationFrame(() => {
       frame = void 0;
       const records2 = pending;
       pending = [];
       if (!stopped) sync(records2);
     });
-  });
+  }
   function keyboard(e) {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !["ArrowUp", "ArrowDown", "Tab"].includes(e.key) || !(e.target instanceof Element)) return;
     for (const { current, focusSlider } of views.values()) {
@@ -824,7 +1020,7 @@ function startPicker(surface, probe, host) {
   function stop() {
     if (stopped) return;
     stopped = true;
-    observer.disconnect();
+    unsubscribe?.();
     if (frame !== void 0) cancelAnimationFrame(frame);
     pending = [];
     document.removeEventListener("keydown", keyboard, true);
@@ -835,48 +1031,9 @@ function startPicker(surface, probe, host) {
   if (!host.api.signal.aborted) {
     host.api.track(stop);
     host.api.signal.addEventListener("abort", stop, { once: true });
-    document.addEventListener("keydown", keyboard, true);
+    if (surface !== "B") document.addEventListener("keydown", keyboard, true);
     sync([]);
-    observer.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeOldValue: true,
-      attributeFilter: [
-        "aria-checked",
-        "aria-expanded",
-        "aria-controls",
-        "aria-busy",
-        "aria-disabled",
-        "aria-label",
-        "aria-haspopup",
-        "hidden",
-        "disabled",
-        "role",
-        "title",
-        "id",
-        "style",
-        "lang",
-        "popover",
-        "data-state",
-        "data-agent",
-        "data-harness-id",
-        "data-conversation-session",
-        "data-row-key",
-        "src",
-        "data-model-picker-power-slider",
-        "data-selected-reasoning-effort",
-        "data-catalog-signature",
-        "data-thinking-option-id",
-        "data-model-id",
-        "data-codexhost-model-control",
-        "data-codexhost-model-thinking",
-        "data-composer-navigation-target",
-        "data-codex-intelligence-trigger",
-        "data-composer-card"
-      ]
-    });
+    unsubscribe = host.observe(surface, schedule);
   }
   return stop;
 }
