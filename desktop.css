@@ -1,5 +1,5 @@
 /* Model Tier Picker · SPDX-License-Identifier: LGPL-3.0-only */
-:where(.mtp-slider, .mtp-signal, .mtp-trigger-badge, [data-mtp-card]) {
+:where(.mtp-slider, .mtp-signal, .mtp-trigger-badge, :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card])) {
   --mtp-fg: var(--dsw-alias-label-primary, var(--color-token-text-primary, light-dark(#232327, #f4f3f5)));
   --mtp-muted: var(--dsw-alias-label-secondary, var(--color-token-text-secondary, light-dark(#5d5c64, #c9c7ce)));
   --mtp-card: light-dark(rgba(250,249,251,.94), rgba(58,58,61,.94));
@@ -23,22 +23,22 @@
 }
 
 /* The adapter supplies the card mark. The screenshot page uses it on a mock menu. */
-[data-mtp-card] {
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) {
   box-sizing: border-box; padding: 8px; color: var(--mtp-fg);
   background: var(--mtp-card); backdrop-filter: blur(20px);
   border: 1px solid var(--mtp-border); border-radius: 16px;
   box-shadow: 0 12px 40px var(--mtp-shadow);
 }
-[data-mtp-card] [data-mtp-search] {
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-search], [data-cx-model-tier-picker-search], [data-cx-ext-model-tier-picker-search]) {
   display: flex; align-items: center; gap: 7px; min-height: 32px; padding-inline: 10px;
   border-radius: 12px; background: var(--mtp-track); color: var(--mtp-muted);
 }
-[data-mtp-card] [data-mtp-group] { margin: 10px 7px 4px; color: var(--mtp-muted); font-size: 11px; font-weight: 600; }
-[data-mtp-card] [data-mtp-row] {
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-group], [data-cx-model-tier-picker-group], [data-cx-ext-model-tier-picker-group]) { margin: 10px 7px 4px; color: var(--mtp-muted); font-size: 11px; font-weight: 600; }
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row]) {
   display: flex; align-items: center; justify-content: space-between;
   min-height: 34px; padding-inline: 10px; border-radius: 10px; font-size: 14px; font-weight: 500;
 }
-[data-mtp-card] [data-mtp-row][aria-checked="true"] { background: var(--mtp-selected); font-weight: 600; }
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])[aria-checked="true"] { background: var(--mtp-selected); font-weight: 600; }
 
 .mtp-slider { --mtp-inset: 21px; min-width: 0; color: var(--mtp-fg); font: inherit; container-type: inline-size; }
 .mtp-slider:has(.mtp-tick:nth-child(7)) { --mtp-inset: 28px; }
@@ -129,3 +129,10 @@
   .mtp-slider .mtp-fill::before, .mtp-slider .mtp-fill::after { animation: none !important; }
   .mtp-slider :is(.mtp-fill,.mtp-thumb) { transition: none; }
 }
+
+
+/* Only the host can apply or revoke these marks on native controls. */
+:is([data-cx-model-tier-picker-hidden], [data-cx-ext-model-tier-picker-hidden],
+    [data-cx-model-tier-picker-icon], [data-cx-ext-model-tier-picker-icon]) { display: none !important; }
+:is([data-cx-model-tier-picker-tail], [data-cx-ext-model-tier-picker-tail]) { order: 1; }
+.mtp-mount { display: contents; }
