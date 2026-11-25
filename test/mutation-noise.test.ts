@@ -8,7 +8,7 @@ const stops: (() => void)[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
   document.body.innerHTML = `
-    <main role="log"><article id="transcript">stream</article></main>
+    <main role="log"><article id="transcript">stream</article></main><aside id="unrelated">stream</aside>
     <section data-codex-composer-root>
       <div data-codexhost-model-control="one"><button aria-haspopup="menu" aria-controls="one-model-menu" aria-expanded="true"></button></div>
       <div contenteditable="true">draft</div><textarea>draft</textarea><div role="textbox">draft</div>
@@ -51,9 +51,9 @@ async function frame() {
   await vi.advanceTimersToNextFrame();
 }
 
-it("delivers zero scans across 60 frames of streaming, including inserted element subtrees", async () => {
+it.each(["transcript", "unrelated"])("ignores 1080 text and subtree mutations over 60 frames in %s", async id => {
   const probes = start();
-  const log = document.getElementById("transcript")!;
+  const log = document.getElementById(id)!;
   const text = log.firstChild as Text;
   let observed = 0;
   const counter = new MutationObserver(records => { observed += records.length; });
