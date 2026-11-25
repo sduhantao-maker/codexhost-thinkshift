@@ -38,6 +38,20 @@
 
 模型已经选定时，打开菜单先显示思考卡；尚未选定时直接打开模型面板。窄窗可能隐藏仍挂载的思考卡。菜单外 mousedown、焦点离开输入框控件和 portal 都可关闭；Esc 会先从模型子面板返回。原生 root 还处理方向键和 Tab，并可能试图聚焦已被 mark 隐藏的原生按钮。Phase 3 的键盘测试须从触发器进入：验证可以抵达滑杆，滑杆的方向键只移动一次，Esc 仍按宿主方式关闭（251–263、272–298、358–389、413–527、633–644）。[ModelSelect.module.css L143–155、520–540](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelSelect.module.css#L143)
 
+### 已实现的 Web 映射和缓存
+
+C 按当前输入框所属会话识别 Harness。会话列表提供身份时，只有行键与输入框的会话标识精确对应才使用其 `data-harness-id`。相邻 Harness 按钮可提供带 id 的原生图标路径。两处证据冲突时保留原生控件。
+
+| 可见档位的来源 | C 的处理 |
+| --- | --- |
+| Codex | 按宿主中英文本地化表还原 id，例如「超高」与 Extra High 对应 `xhigh`。 |
+| Claude Code、Pi | 只采用相应适配器在此版本中明确列出的 label/id 对照。 |
+| Copilot | 目录直接以原始 id 作 label。逐行核验，保留能够唯一对应的 id。 |
+| 本地 Antigravity | Web 目录来自 CLI 检查，`parseAntigravityModels` 有 Low、Medium、High、XHigh 的明确映射。刻度取本次目录实际提供的项。 |
+| DeepSeek、WorkBuddy 及无法证明映射的远端目录 | 提供方可独立指定显示名和 id。当前视图保留原生控件。 |
+
+非 Codex 宿主插入的首项 Default 对应 `provider-default`。重复标签、同名模型或两种自动语义并存时保留原生控件。确认过的选项按 Harness、模型显示名保存在当前激活实例的内存里，并隔离输入框、会话和语言。观测到目录加载、未过滤的模型清单变化、档位列表变化或 Harness 切换时，清除对应的整份缓存。宿主在菜单关闭期间静默更改目录而没有任何 DOM 变化时，下一次展开会重新核验。实现和测试见 [Web 适配器](../src/adapters/web-dsh.ts) 与 [Web 夹具](../test/web-dsh.test.ts)。
+
 ## B · Codex Desktop 原生 Codex 会话
 
 **Codex Framework 158.0.8127.89 的 B 使用原生选择器。** 普通刻度表示模型与推理档位的组合。逐档调用 `.click()` 所需的原生档位按钮和档位 id 并未出现在这些刻度上。该版本由宿主负责显示、选择和提交，插件对 B 的 DOM 挂载和标记数均为零。
