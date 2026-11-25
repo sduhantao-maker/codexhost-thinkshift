@@ -69,6 +69,27 @@ export function createTierSlider(options: SliderOptions) {
     return disabled || pendingCommit !== undefined;
   }
 
+  function measureTicks() {
+    if (!ticks.isConnected || ticks.clientWidth === 0) return;
+    const range = document.createRange();
+    let lastRight = -Infinity;
+    let staggered = false;
+    for (const tick of ticks.children) {
+      range.selectNodeContents(tick);
+      const text = range.getBoundingClientRect();
+      if (text.left < lastRight) {
+        staggered = true;
+        break;
+      }
+      lastRight = text.right;
+    }
+    if (ticks.dataset.staggered !== String(staggered)) ticks.dataset.staggered = String(staggered);
+  }
+  // Both rows retain the same horizontal positions, so measuring also works after a wrap.
+  const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measureTicks);
+  resize?.observe(ticks);
+  document.fonts?.addEventListener("loadingdone", measureTicks, { signal });
+
   function buildStops() {
     const count = model.stops.length;
     el.hidden = !count && !model.autoOption;
@@ -123,6 +144,7 @@ export function createTierSlider(options: SliderOptions) {
       tick.dataset.current = String(Number(tick.dataset.index) === index);
       tick.disabled = locked();
     }
+    measureTicks();
   }
 
   function preview(id = model.currentId) {
@@ -260,6 +282,7 @@ export function createTierSlider(options: SliderOptions) {
     el, update,
     destroy() {
       listeners.abort();
+      resize?.disconnect();
       clearTimeout(pendingCommit);
       pendingCommit = undefined;
       clearKeyTimer();

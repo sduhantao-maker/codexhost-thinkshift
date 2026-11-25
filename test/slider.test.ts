@@ -271,6 +271,45 @@ describe("tier slider", () => {
     expect(s.onCommit).not.toHaveBeenCalled();
   });
 
+  it("staggers only when measured text overlaps and releases the resize observer", () => {
+    let measure = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { measure = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    let gap = 42;
+    const createRange = document.createRange.bind(document);
+    const rects = vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      range.getBoundingClientRect = () => {
+        const tick = range.commonAncestorContainer as HTMLElement;
+        const width = tick.textContent === "Ultracode" ? 60 : 16;
+        return new DOMRect(Number(tick.dataset.index) * gap - width / 2, 0, width, 16);
+      };
+      return range;
+    });
+    const s = setup(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+    try {
+      const ticks = s.el.querySelector<HTMLElement>(".mtp-ticks")!;
+      Object.defineProperty(ticks, "clientWidth", { get: () => gap * 6 });
+      measure();
+      expect(ticks.dataset.staggered).toBe("false");
+      gap = 36;
+      s.update(tiers(["off", "low", "medium", "high", "xhigh", "max", "ultracode"]));
+      expect(ticks.dataset.staggered).toBe("true");
+      gap = 55;
+      measure();
+      expect(ticks.dataset.staggered).toBe("false");
+    } finally {
+      s.destroy();
+      rects.mockRestore();
+      vi.unstubAllGlobals();
+    }
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it("leaves Escape to the host and tears down listeners, pending commits and mounted nodes", () => {
     vi.useFakeTimers();
     const s = setup();
