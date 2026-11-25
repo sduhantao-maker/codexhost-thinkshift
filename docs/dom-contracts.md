@@ -1,0 +1,54 @@
+# 模型选择器 DOM 契约
+
+适用版本为 codexhost `v0.26.1`，提交 `a416aa48e66f2bfa5e5c3ce0e0146fc72ecde8f6`。以下记录上游源代码和适配器可采用的读取方式，尚待宿主实机验证。行号均对应此版本。
+
+## A · Codex Desktop 外部 Harness
+
+主要依据为 [renderer-model-picker.ts](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/renderer-model-picker.ts)。表中行号均指该文件。
+
+| 对象 | 原生结构与读取方式 | 源码行号 |
+| --- | --- | --- |
+| 输入框与触发器 | `[data-codexhost-model-control]` 是包裹层，其属性值为 composerId。只选该层直接子级中有 `aria-controls` 的唯一 `button[aria-haspopup="menu"]`。同层还可能有独立的 Fast 按钮。切回 Codex 会话时，宿主把包裹层设为 `display:none`，随后关闭两层菜单；此时跳过 A。 | 426–444、773–775、957–975、1031–1036 |
+| 胶囊内容 | 原生按钮按顺序包含模型名 span、`span[data-codexhost-model-thinking]`、选择失败标记。模型名还在第一个原生 span 的 title 中。第二个 span 也可能显示 `resolvedModelLabel`，只有确定其为原生档位时才用 mark 隐藏。末端是错误标记；这里没有 Web 版的箭头或提交转圈。 | 446–483、1005–1030 |
+| 主菜单与子菜单 | 先按触发器的 `aria-controls` 通过 `getElementById` 取主菜单，再按其中 `button[data-open-model-menu][role="menuitem"]` 的 `aria-controls` 取模型子菜单。核对两个目标均为 `[role="menu"][popover="manual"]`，且 ID 分别等于该 composerId 加 `-model-menu`、`-model-submenu`。两者都是 body 子节点，关闭时仍在 DOM。 | 485–525、619–650、769–775 |
+| 档位 | 读取主菜单的直接子级 `button[data-thinking-option-id][role="menuitemradio"]`，保留 DOM 顺序。原生 id 在 data 属性，label 在首个 span，第二个 span 是勾。按 `aria-checked="true"` 取当前值。根节点还写入 `data-catalog-signature`，其中 `thinkingOptions` 已按当前模型可选 id 从目录过滤；缺少 supported 列表时返回空。跳档时可以出现有效序列而没有选中项，此时 currentIndex 为 −1。 | 208–215、277–304、833–865、989–1003、1052–1058 |
+| 0 与 1 档 | 0 档和仅含 `off` 都没有思考标题、档位按钮或空提示，按触发器会直接开模型子菜单。签名中的空数组和单元素数组可以区分这两类，但签名不含当前选中的档位 id。其他单档有原生按钮，按钮 disabled。Haiku 的 `off` 加 `auto` 有两个原生按钮，仍可分别代点。 | 277–304、641–650、844–865、989–994、1052–1058 |
+| 模型行、搜索与收藏 | 在子菜单内找 `[data-codexhost-model-row] > button[data-model-id][role="menuitemradio"]`。行容器只带 row 标记；按钮上的 `data-model-id` 才是选择键，可能含 serviceTier 分隔符。用按钮的 `aria-checked` 读当前模型，首个 span 的 title 是名称。同行 `button[data-favorite-model-id]` 对应原始模型 id，`aria-pressed` 表示收藏，不能作模型选择键。搜索为 `input[type="search"]`，模型总数 ≤4 时隐藏，过滤只改变行可见性，收藏可改变行序。 | 386–414、526–534、837–842、878–912、1042–1051 |
+| 忙碌、错误与提交 | `trigger[aria-busy="true"]` 表示加载或提交。另查 `trigger.disabled`、当前目标按钮的 `disabled`、重试标记 `data-codexhost-retry-models`。刷新按钮的 `data-refreshing` 仅表示刷新目录。每次用户提交重新在关联菜单查找同 id 的按钮，确认可用且当前值不同，再点击一次。原生委托先关两层菜单、恢复触发器焦点，再发出档位或模型选择。失败沿用原生错误提示。 | 217–249、651–685、691–695、730–738、925–947、979–987、1013–1057 |
+
+触发器再次点击、菜单外 pointerdown 或 Esc 都可关闭。Esc 还会恢复焦点。鼠标移到主菜单的模型入口会打开子菜单。主菜单和子菜单分别发出 toggle；单独打开模型子菜单时，触发器仍可为 `aria-expanded="true"`。挂载前要核对实际打开的是哪一层（135–137、619–685、739–768）。
+
+切换 Harness 会关闭菜单并清除目录签名。模型目录、当前模型名或已过滤的档位变化时，宿主移走旧模型行，对主菜单调用 `replaceChildren()`，然后重新创建按钮。主菜单已打开时，idle/loading 过渡态可能暂留旧内容（833–845、950–1003）。观察子节点与签名变化后，重新取原生按钮和挂载位置；老按钮即使还持有 JS 引用也不能用于提交。
+
+需要按 Harness 区分最近模型时，可在同一 composer 内查找 composerId 相同的 `[data-codexhost-agent-control]`，读它直接子级触发器内的 `span[data-agent]`。模型选择键须保留完整字符串。胶囊要沿用宿主已有压缩宽度，模型触发器最大为 `min(280px, 36vw)`。[renderer-agent-picker.ts L212–270、727–739](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/renderer-agent-picker.ts#L212) · [harness-models.ts L40–58](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/shared-contracts/src/harness-models.ts#L40) · [renderer-trigger-chip-style.ts L31–80](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/renderer-trigger-chip-style.ts#L31)
+
+## C · Web 与 native-shell
+
+主要依据为 [ModelSelect.tsx](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelSelect.tsx)。表中行号均指该文件。
+
+| 对象 | 原生结构与读取方式 | 源码行号 |
+| --- | --- | --- |
+| 输入框与触发器 | 在可见的 `[data-composer-card]` 内筛选 `button[aria-haspopup="menu"][aria-expanded][aria-busy][title]`。核对本地化模型选择 aria-label 及按钮直属结构：图标、模型名 span、可选档位 span、箭头或忙碌指示。Harness 菜单也有相似的 ARIA 属性。展开后必须再按 `aria-controls` 精确关联 portal；仅凭菜单按钮或其相对位置不能接管。 | 604–618、633–695 |
+| 主菜单 | 展开时按钮的 `aria-controls` 等于 `<useId>-menu`，由 `getElementById` 定位 body 下的 portal 根。该根有本地化 aria-label 和 aria-busy。其直属的 `[role="menu"]` 思考卡内同时有档位容器及 `button[role="menuitem"][aria-expanded]` 模型入口。关闭时控件移除 `aria-controls`，React 卸载整个 portal。 | 645–695、932–1006 |
+| 档位及当前值 | 只遍历思考卡内的 `button[role="menuitemradio"]`。每行第一个 span 的子 span 是 label；`aria-checked` 表示已选值。重建时保留原生顺序。无档位时思考卡保留原生提示。非 Codex 且 provider 未指定默认强度时，可能先插入一项 `Default`，提交值为 undefined；Codex 认识的 id 使用宿主本地化。按钮的 React key 和实际 effort id 均未写入 DOM。 | 206–244、932–979 |
+| 模型子面板 | 用户点击或悬停模型入口后才渲染 `[role="group"]` 子面板，其 `[id="<useId>-models"][role="menu"]` 与模型入口展开时的 `aria-controls` 对应。目录超过四项时才有 `input[role="searchbox"]`，其 `aria-controls` 也指向同一模型列表。每个 `[role="none"]` 行内，模型按钮是 `[role="menuitemradio"][id][aria-checked]`，星标是 `[role="menuitem"][aria-pressed]`。模型按钮 id 内的序号随搜索和排序变化，title 是显示名称，DOM 未提供 provider/model 唯一键。 | 153–204、390–411、696–712、741–770、839–918、980–1003 |
+| 忙碌与提交 | 触发器的 `aria-busy` 表示存在 pending selection；`disabled` 表示输入框锁定。portal 的 `aria-busy` 还包含目录加载；档位按钮在 pending 时 disabled。实际提交只代点已核实且可用的行。原生先把焦点放回触发器，成功回执到达时，若用户仍处在原来的菜单才关闭；拒绝时显示 toast。同值的原生点击也会关菜单，插件应直接忽略同值提交。 | 243–244、529–589、645–675、681–695、950–976、1007–1016 |
+
+定位触发器要排除同一输入框里的 Fast 和 Harness 按钮。上游把三者放在同一个 `conversation.input.model` 插槽，并在模型控件不可用时返回 null。独立的 Harness 按钮也有 `aria-haspopup="menu"`、`aria-busy`。中文/英文触发器标签分别来自 `trigger.aria` 系列。Codex 本地化把 xhigh 显示为「超高」或「Extra High」，max 显示为「最大」或「Max」，ultra 显示为「极致」或「Ultra」。这些映射属于 **宿主输入**；插件输出的短标签按方案 §2.1。[InputBar.tsx L673–677、830–863](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx#L673) · [ModelControls.tsx L10–19](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelControls.tsx#L10) · [HarnessSelect.tsx L179–202](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/HarnessSelect.tsx#L179) · [locales.ts L22–39、76–93](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/locales.ts#L22)
+
+模型已经选定时，打开菜单先显示思考卡；尚未选定时直接打开模型面板。窄窗可能隐藏仍挂载的思考卡。菜单外 mousedown、焦点离开输入框控件和 portal 都可关闭；Esc 会先从模型子面板返回。原生 root 还处理方向键和 Tab，并可能试图聚焦已被 mark 隐藏的原生按钮。Phase 3 的键盘测试须从触发器进入：验证可以抵达滑杆，滑杆的方向键只移动一次，Esc 仍按宿主方式关闭（251–263、272–298、358–389、413–527、633–644）。[ModelSelect.module.css L143–155、520–540](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelSelect.module.css#L143)
+
+## B · Codex Desktop 原生 Codex 会话
+
+同一 `[data-codex-composer-root]` 中，宿主枚举 `button[aria-haspopup="menu"], button[data-composer-navigation-target="reasoning"]`，排除自己的控件及属于另一 composer 的按钮，识别正常、重试或加载状态，最终要求候选唯一。正常按钮的一条明确路径还要求 `data-codex-intelligence-trigger="true"` 和 `data-composer-navigation-target="reasoning"` 同时成立；其余分支会检查 React 内部状态。重试、加载都不能当作可选档位的菜单。这里仅记录触发器证据，原生菜单、档位 id 及其生命周期留待 Phase 4 侦察。[renderer-composer-dom.ts L67、247–289、352–366、884–895](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/renderer-composer-dom.ts#L247)
+
+## 挂载、更新与退路
+
+Desktop 的 `api.dom.mount(node, parent, position)` 接收自有节点。Web 的 `api.dom.mount(parent, position)` 在原地新建容器，返回 `{container, dispose}`；在该容器内渲染插件内容。两端都通过 `dom.mark/unmark` 标记原生节点，但属性名前缀分别为 `data-cx-model-tier-picker-` 和 `data-cx-ext-model-tier-picker-`。卸载时宿主撤回 mark 和挂载；通过 `api.track` 或 `api.signal` 回收插件自己的 observer、事件、计时器和待执行帧。插件只能借用户操作代点本次快照中的原生选项。API 没有公开模型目录及模型设置方法。[desktop-extension-api.ts L56–72、193–201、258–283、366–394](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/desktop-extension-api.ts#L193) · [web-native-extensions.ts L26–51](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/shared-contracts/src/web-native-extensions.ts#L26) · [Web api.ts L121–142、183–239、330–357](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-codexhost/src/client/native-extensions/api.ts#L183)
+
+每个适配器用一个 observer 合并同一帧的相关变化。除子节点、选中、展开、hidden 和原生 data 属性外，忙碌状态要观察 `aria-busy` 与 `disabled`，以免已打开的滑杆继续接受提交。每次协调先比对原生节点身份，忽略自有节点和 mark 引起的变更；关联失效就撤掉对应挂载和 mark。正常的菜单关闭、0 档或目录加载不报告结构错误；已识别到模型控件但无法验证结构时保留原生界面，同一适配器每次会话最多告警一次。
+
+后续适配有两处需要规划方定口径。
+
+1. A 的 off-only 包裹层签名能证明模型只支持 off，但宿主没有可见思考卡，也没有选中档位按钮。若须在打开的菜单展示这个静态档位，要决定是否在模型子菜单额外挂载静态行。0 档的 A 同样没有宿主空提示可保留。
+2. C 的关闭态只有模型显示名和可选的当前档位文字；未见过此模型的展开态时，无法从胶囊算出总档数，档位文字还可能是保留值（ModelSelect.tsx L215–244）。展开后，已确认映射的行可以按原始顺序关联到按钮；未知显示名、重复显示名或 provider 默认项与原生自动项并存时，DOM 无法证明唯一的原始 id。建议只为已验证的选项和当前模型绘制，首次打开前或映射不唯一时保留原生控件，不以序号加工 id。
