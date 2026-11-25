@@ -279,7 +279,7 @@ export function createTierSlider(options: SliderOptions) {
   buildStops();
   paint();
   return {
-    el, update,
+    el, update, layout: measureTicks,
     destroy() {
       listeners.abort();
       resize?.disconnect();

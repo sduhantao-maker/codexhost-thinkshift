@@ -271,7 +271,7 @@ describe("tier slider", () => {
     expect(s.onCommit).not.toHaveBeenCalled();
   });
 
-  it("staggers only when measured text overlaps and releases the resize observer", () => {
+  it("staggers only on a text collision, including after a same-width native remount", () => {
     let measure = () => {};
     const disconnect = vi.fn();
     vi.stubGlobal("ResizeObserver", class {
@@ -297,7 +297,11 @@ describe("tier slider", () => {
       measure();
       expect(ticks.dataset.staggered).toBe("false");
       gap = 36;
+      s.el.remove();
       s.update(tiers(["off", "low", "medium", "high", "xhigh", "max", "ultracode"]));
+      document.body.append(s.el);
+      // Same-width reattachment need not produce another ResizeObserver entry.
+      s.layout();
       expect(ticks.dataset.staggered).toBe("true");
       gap = 55;
       measure();
