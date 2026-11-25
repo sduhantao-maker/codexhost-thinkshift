@@ -99,7 +99,7 @@ export function createNativeProbe(save?: (values: Record<string, unknown>) => Pr
       if (mode === "simple" && view?.querySelector("[data-model-picker-power-slider] span[data-selected]")) continue;
       if (mode === "advanced" && view?.querySelector('[role="menuitemradio"][aria-checked]') &&
         view.querySelector('[data-model-selected], [data-model-picker-view-toggle]')) continue;
-      if (!menu.querySelector('[role="menuitem"], [role="menuitemradio"], [role="slider"], [data-model-picker-power-slider]')) continue;
+      if (!menu.childElementCount || menu.getAttribute("aria-busy") === "true") continue;
       if (!warned) { warned = true; warn(); }
       if (!debugEnabled()) continue;
       open.add(menu);

@@ -58,6 +58,7 @@ describe("B · native Codex picker", () => {
   });
 
   it.each([
+    '<div role="group" data-model-picker-view="future"><input type="range"></div>',
     power.replace('data-model-picker-view="simple"', 'data-model-picker-view="future"'),
     `<div role="group" data-model-picker-view="simple">${radios}</div>`,
     '<div role="group" data-model-picker-view="advanced"><div role="menuitemradio" aria-checked="true">High</div></div>',
