@@ -136,3 +136,5 @@
     [data-cx-model-tier-picker-icon], [data-cx-ext-model-tier-picker-icon]) { display: none !important; }
 :is([data-cx-model-tier-picker-tail], [data-cx-ext-model-tier-picker-tail]) { order: 1; }
 .mtp-mount { display: contents; }
+/* The renderer sets these two values inline on its manual popovers. */
+[data-cx-model-tier-picker-card] { border: 1px solid var(--mtp-border) !important; padding: 8px !important; }
