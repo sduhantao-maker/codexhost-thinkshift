@@ -62,7 +62,12 @@ export function createTierSlider(options: SliderOptions) {
   let previewId = model.currentId;
   let pointer: number | undefined;
   let keyTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingCommit: ReturnType<typeof setTimeout> | undefined;
   let ignorePointerClick = false;
+
+  function locked() {
+    return disabled || pendingCommit !== undefined;
+  }
 
   function buildStops() {
     const count = model.stops.length;
@@ -107,16 +112,16 @@ export function createTierSlider(options: SliderOptions) {
     el.dataset.neutral = String(index < 0);
     el.style.setProperty("--mtp-progress", `${count > 1 ? Math.max(index, 0) / (count - 1) * 100 : 0}%`);
     auto.setAttribute("aria-pressed", String(selectedAuto));
-    auto.disabled = disabled;
+    auto.disabled = locked();
     single.setAttribute("aria-pressed", String(index === 0));
-    single.disabled = disabled || !model.autoOption;
+    single.disabled = locked() || !model.autoOption;
     if (index < 0) track.removeAttribute("aria-valuenow");
     else track.setAttribute("aria-valuenow", String(index));
     track.setAttribute("aria-valuetext", text ? `${label}${zh ? "：" : ": "}${text}` : label);
-    track.setAttribute("aria-disabled", String(disabled));
+    track.setAttribute("aria-disabled", String(locked()));
     for (const tick of ticks.querySelectorAll("button")) {
       tick.dataset.current = String(Number(tick.dataset.index) === index);
-      tick.disabled = disabled;
+      tick.disabled = locked();
     }
   }
 
@@ -134,13 +139,19 @@ export function createTierSlider(options: SliderOptions) {
 
   function commit(id: string | undefined) {
     clearKeyTimer();
-    if (disabled || id === undefined) return;
+    if (locked() || id === undefined) return;
     preview(id);
+    if (id === model.currentId) return;
+
+    // The native click can acknowledge synchronously, including by returning its old value.
+    const timeout = setTimeout(() => update(model), 2500);
+    pendingCommit = timeout;
+    paint();
     try {
-      if (id !== model.currentId) options.onCommit(id);
-    } finally {
-      // A native snapshot is the only confirmation of a successful selection.
-      preview(model.currentId);
+      options.onCommit(id);
+    } catch (error) {
+      if (pendingCommit === timeout) update(model);
+      throw error;
     }
   }
 
@@ -159,7 +170,7 @@ export function createTierSlider(options: SliderOptions) {
   }
 
   track.addEventListener("pointerdown", event => {
-    if (disabled || pointer !== undefined || event.button !== 0) return;
+    if (locked() || pointer !== undefined || event.button !== 0) return;
     event.preventDefault();
     track.focus({ preventScroll: true });
     clearKeyTimer();
@@ -202,7 +213,7 @@ export function createTierSlider(options: SliderOptions) {
   single.addEventListener("click", () => commit(model.stops[0]?.id), { signal });
 
   track.addEventListener("keydown", event => {
-    if (disabled || pointer !== undefined) return;
+    if (locked() || pointer !== undefined) return;
     let index = model.stops.findIndex(option => option.id === previewId);
     switch (event.key) {
       case "ArrowLeft": case "ArrowDown": index--; break;
@@ -228,24 +239,29 @@ export function createTierSlider(options: SliderOptions) {
     keyTimer = setTimeout(() => commit(previewId), 400);
   }, { signal });
 
+  function update(next: TierModel, busy = disabled) {
+    const changed = !sameOptions(model, next);
+    if (signal.aborted || (pendingCommit === undefined && !changed && model.currentId === next.currentId && busy === disabled)) return;
+    clearTimeout(pendingCommit);
+    pendingCommit = undefined;
+    clearKeyTimer();
+    if (pointer !== undefined) ignorePointerClick = true;
+    release();
+    model = next;
+    disabled = busy;
+    previewId = next.currentId;
+    if (changed) buildStops();
+    paint();
+  }
+
   buildStops();
   paint();
   return {
-    el,
-    update(next: TierModel, busy = disabled) {
-      const changed = !sameOptions(model, next);
-      if (signal.aborted || (!changed && model.currentId === next.currentId && busy === disabled)) return;
-      clearKeyTimer();
-      if (pointer !== undefined) ignorePointerClick = true;
-      release();
-      model = next;
-      disabled = busy;
-      previewId = next.currentId;
-      if (changed) buildStops();
-      paint();
-    },
+    el, update,
     destroy() {
       listeners.abort();
+      clearTimeout(pendingCommit);
+      pendingCommit = undefined;
       clearKeyTimer();
       release();
       el.remove();

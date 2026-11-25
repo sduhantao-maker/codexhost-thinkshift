@@ -82,7 +82,7 @@ describe("tier slider", () => {
     p.click(220);
     expect(p.release).toHaveBeenCalledWith(1);
     expect(s.onCommit.mock.calls).toEqual([["ultra"]]);
-    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("low");
+    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("ultra");
     s.update(tiers(codex, "ultra"));
     expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("ultra");
   });
@@ -106,13 +106,14 @@ describe("tier slider", () => {
 
   it("commits independent track and label clicks immediately, skipping the native current tier", () => {
     const s = setup(codex, "high");
+    s.onCommit.mockImplementation((id: string) => s.update(tiers(codex, id)));
     const p = pointerSurface(s.el);
     p.send("pointerdown", 60);
     p.send("pointerup", 60);
     p.click(60);
     p.click(-20);
     const ticks = s.el.querySelectorAll<HTMLButtonElement>(".mtp-tick");
-    ticks[2]!.click();
+    ticks[0]!.click();
     ticks[5]!.click();
     expect(s.onCommit.mock.calls).toEqual([["medium"], ["low"], ["ultra"]]);
   });
@@ -120,6 +121,7 @@ describe("tier slider", () => {
   it("debounces arrows for 400 ms and implements Home, End, Enter and Space", () => {
     vi.useFakeTimers();
     const s = setup(codex, "medium");
+    s.onCommit.mockImplementation((id: string) => s.update(tiers(codex, id)));
     const track = trackIn(s.el);
     expect(key(track, "ArrowRight").defaultPrevented).toBe(true);
     vi.advanceTimersByTime(350);
@@ -136,6 +138,39 @@ describe("tier slider", () => {
     key(track, " ");
     vi.advanceTimersByTime(400);
     expect(s.onCommit.mock.calls).toEqual([["xhigh"], ["max"], ["low"]]);
+  });
+
+  it("holds the requested value, suppresses a second submission, and accepts an unchanged native snapshot", () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const p = pointerSurface(s.el);
+    p.click(220);
+    expect(p.track.getAttribute("aria-valuenow")).toBe("5");
+    expect(p.track.getAttribute("aria-disabled")).toBe("true");
+    p.send("pointerdown", 100);
+    p.send("pointerup", 100);
+    p.click(220);
+    key(p.track, "Enter");
+    expect(s.onCommit.mock.calls).toEqual([["ultra"]]);
+    s.update(tiers(codex, "low"));
+    expect(p.track.getAttribute("aria-valuenow")).toBe("0");
+    expect(p.track.getAttribute("aria-disabled")).toBe("false");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits up to 2.5 seconds and cancels the pending timer on destroy", () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const p = pointerSurface(s.el);
+    p.click(220);
+    vi.advanceTimersByTime(2499);
+    expect(p.track.getAttribute("aria-valuenow")).toBe("5");
+    vi.advanceTimersByTime(1);
+    expect(p.track.getAttribute("aria-valuenow")).toBe("0");
+    p.click(220);
+    expect(s.onCommit).toHaveBeenCalledTimes(2);
+    s.destroy();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("ignores an unchanged native snapshot while dragging, and cancels an old gesture on model change", () => {
