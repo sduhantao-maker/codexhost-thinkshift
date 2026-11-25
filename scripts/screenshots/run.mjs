@@ -258,5 +258,5 @@ try {
   const forceQuit = setTimeout(() => chrome.kill("SIGKILL"), 5000);
   await closed;
   clearTimeout(forceQuit);
-  await rm(work, { recursive: true, force: true });
+  await rm(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
 }
