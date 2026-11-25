@@ -5,7 +5,9 @@ import type { PickerSnapshot } from "../src/adapters/types";
 import { desktopHarness, webHarness } from "./host-fixture";
 
 function fixture() {
-  document.body.innerHTML = '<button id="trigger"><span>Mock model</span><i>low</i></button><div role="menu"><button>low</button></div>';
+  document.body.innerHTML = `<div data-codex-composer-root><div data-codexhost-model-control="demo" data-composer-card>
+    <button id="trigger" data-composer-navigation-target="reasoning" aria-haspopup="menu" aria-controls="demo-model-menu" aria-label="Select model, current Mock model"><span>Mock model</span><i>low</i></button>
+    </div></div><div role="menu" id="demo-model-menu"><button>low</button></div>`;
   const trigger = document.querySelector<HTMLButtonElement>("#trigger")!;
   const parent = document.querySelector<HTMLElement>('[role="menu"]')!;
   const selectTier = vi.fn();
@@ -71,7 +73,7 @@ it("warns once for an unrecognised picker and leaves native controls unchanged",
   const stop = startPicker("B", report => { report(); return []; }, desktopDom(desktopHarness().api));
   const original = document.body.innerHTML;
   for (let i = 0; i < 3; i++) {
-    trigger.setAttribute("title", "changed"); trigger.removeAttribute("title");
+    trigger.setAttribute("aria-expanded", "true"); trigger.removeAttribute("aria-expanded");
     await Promise.resolve(); run(i);
   }
   expect(warn).toHaveBeenCalledTimes(1); expect(document.body.innerHTML).toBe(original); stop();

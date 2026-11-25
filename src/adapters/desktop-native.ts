@@ -1,8 +1,8 @@
-import type { PickerProbe } from "./types";
+import { editorSelector, type PickerProbe } from "./types";
 
 const composerSelector = "[data-codex-composer-root]";
 const triggerSelector = 'button[aria-haspopup="menu"][data-composer-navigation-target="reasoning"]:is([data-selected-reasoning-effort], [data-codex-intelligence-trigger="true"])';
-const excluded = '[hidden], [inert], [aria-hidden="true"], [contenteditable]:not([contenteditable="false"]), [role="log"], [data-codexhost-model-control]';
+const excluded = editorSelector + ', [hidden], [inert], [aria-hidden="true"], [role="log"], [data-codexhost-model-control]';
 const roleNames = new Set(["menu", "group", "menuitem", "menuitemradio", "menuitemcheckbox", "radio", "slider", "separator", "button"]);
 const tags = new Set(["div", "span", "button", "label", "ul", "li", "svg", "path", "p"]);
 const classNames = new Set(["Menu", "ModelList", "SimpleView", "Root", "Track", "Tick", "TickRail", "Container", "ExplicitOption"]);

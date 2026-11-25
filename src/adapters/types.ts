@@ -17,6 +17,7 @@ export interface PickerSnapshot {
 
 export type PickerProbe = (warn: () => void, records?: readonly MutationRecord[]) => PickerSnapshot[];
 
+export const editorSelector = '[contenteditable]:not([contenteditable="false"]), textarea, [role="textbox"]';
 export const ownSelector = '[data-mtp-owned], [data-cx-web-ext-mount="model-tier-picker"]';
 export function nativeChildren(parent: Element): Element[] {
   return Array.from(parent.children).filter(child => !child.matches(ownSelector));

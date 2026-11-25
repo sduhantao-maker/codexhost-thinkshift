@@ -1,6 +1,7 @@
 import { createTierSlider } from "../core/slider";
 import { createTriggerBadge } from "../core/trigger-badge";
 import { ownSelector, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
+import { createPickerObserver, type Surface } from "./mutations";
 
 type Position = "prepend" | "append";
 interface HostApi {
@@ -20,17 +21,18 @@ export interface WebApi extends HostApi {
 interface Mounted { root: HTMLElement; dispose(): void }
 interface HostDom {
   api: HostApi;
+  observe: ReturnType<typeof createPickerObserver>;
   mount(child: HTMLElement, parent: HTMLElement, position: Position): Mounted;
 }
 export function desktopDom(api: DesktopApi): HostDom {
-  return { api, mount(child, parent, position) {
+  return { api, observe: createPickerObserver(), mount(child, parent, position) {
     child.dataset.mtpOwned = "";
     api.dom.mount(child, parent, position);
     return { root: child, dispose: () => child.remove() };
   } };
 }
 export function webDom(api: WebApi): HostDom {
-  return { api, mount(child, parent, position) {
+  return { api, observe: createPickerObserver(), mount(child, parent, position) {
     const result = api.dom.mount(parent, position);
     if (!result) throw new Error("Unavailable extension mount");
     child.dataset.mtpOwned = "";
@@ -112,22 +114,6 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
   };
 }
 
-function elementOf(node: Node) { return node instanceof Element ? node : node.parentElement; }
-
-// Child removals from a native parent matter even when native reconciliation removed only our mount.
-function relevant(record: MutationRecord) {
-  const target = elementOf(record.target);
-  if (!target) return false;
-  if (target.closest(ownSelector)) {
-    return record.type === "childList" && target.matches(".mtp-mount, .mtp-slot") && record.removedNodes.length > 0;
-  }
-  if (record.type === "childList" && !record.removedNodes.length && record.addedNodes.length) {
-    return Array.from(record.addedNodes).some(node => !(node instanceof Element && node.matches(ownSelector)));
-  }
-  return record.type !== "attributes" || !record.attributeName?.startsWith("data-cx-model-tier-picker-") &&
-    !record.attributeName?.startsWith("data-cx-ext-model-tier-picker-");
-}
-
 function changedNative(next: PickerSnapshot, old: PickerSnapshot, records: readonly MutationRecord[]) {
   if (old.busy !== next.busy || old.tiers.currentId !== next.tiers.currentId || old.sliderParent !== next.sliderParent ||
       old.tiers.autoOption?.id !== next.tiers.autoOption?.id || old.tiers.autoOption?.nativeLabel !== next.tiers.autoOption?.nativeLabel ||
@@ -140,7 +126,7 @@ function changedNative(next: PickerSnapshot, old: PickerSnapshot, records: reado
       Array.from(r.removedNodes).every(n => n instanceof Element && n.matches(ownSelector))));
 }
 
-export function startPicker(surface: "A" | "B" | "C", probe: PickerProbe, host: HostDom) {
+export function startPicker(surface: Surface, probe: PickerProbe, host: HostDom) {
   const views = new Map<HTMLButtonElement, ReturnType<typeof presentPicker>>();
   let frame: number | undefined;
   let pending: MutationRecord[] = [];
@@ -176,16 +162,17 @@ export function startPicker(surface: "A" | "B" | "C", probe: PickerProbe, host: 
       catch { view.dispose(); views.delete(next.trigger); warn(); }
     }
   }
-  const observer = new MutationObserver(records => {
-    for (const r of records) if (relevant(r)) pending.push(r);
-    if (stopped || !pending.length || frame !== undefined) return;
+  let unsubscribe: (() => void) | undefined;
+  function schedule(records: MutationRecord[]) {
+    for (const record of records) pending.push(record);
+    if (stopped || frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
       const records = pending;
       pending = [];
       if (!stopped) sync(records);
     });
-  });
+  }
   function keyboard(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey ||
         !["ArrowUp", "ArrowDown", "Tab"].includes(e.key) || !(e.target instanceof Element)) return;
@@ -196,7 +183,7 @@ export function startPicker(surface: "A" | "B" | "C", probe: PickerProbe, host: 
   }
   function stop() {
     if (stopped) return;
-    stopped = true; observer.disconnect();
+    stopped = true; unsubscribe?.();
     if (frame !== undefined) cancelAnimationFrame(frame);
     pending = []; document.removeEventListener("keydown", keyboard, true);
     for (const view of views.values()) view.dispose();
@@ -206,16 +193,9 @@ export function startPicker(surface: "A" | "B" | "C", probe: PickerProbe, host: 
   if (!host.api.signal.aborted) {
     host.api.track(stop);
     host.api.signal.addEventListener("abort", stop, { once: true });
-    document.addEventListener("keydown", keyboard, true);
+    if (surface !== "B") document.addEventListener("keydown", keyboard, true);
     sync([]);
-    observer.observe(document.documentElement, {
-      subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true,
-      attributeFilter: ["aria-checked", "aria-expanded", "aria-controls", "aria-busy", "aria-disabled", "aria-label", "aria-haspopup",
-        "hidden", "disabled", "role", "title", "id", "style", "lang", "popover", "data-state", "data-agent", "data-harness-id",
-        "data-conversation-session", "data-row-key", "src", "data-model-picker-power-slider", "data-selected-reasoning-effort",
-        "data-catalog-signature", "data-thinking-option-id", "data-model-id", "data-codexhost-model-control",
-        "data-codexhost-model-thinking", "data-composer-navigation-target", "data-codex-intelligence-trigger", "data-composer-card"],
-    });
+    unsubscribe = host.observe(surface, schedule);
   }
   return stop;
 }

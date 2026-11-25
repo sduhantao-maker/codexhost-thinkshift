@@ -1,5 +1,5 @@
 import { isAutoId, normalizeTiers, type TierOption } from "../core/tiers";
-import { nativeChildren, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
+import { editorSelector, nativeChildren, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
 
 type Marks = [Element, Marker][];
 interface VerifiedCatalog {
@@ -154,9 +154,10 @@ export function createWebProbe(): PickerProbe {
   return (warn, records = []) => {
     const result: PickerSnapshot[] = [];
     for (const card of document.querySelectorAll("[data-composer-card]")) {
+      if (card.closest(editorSelector)) continue;
       const candidates = Array.from(card.querySelectorAll<HTMLButtonElement>(
         'button[aria-haspopup="menu"][aria-expanded][aria-busy][title]',
-      )).filter(b => /^(?:Select model, current |选择模型，当前 )/.test(b.getAttribute("aria-label") ?? "") &&
+      )).filter(b => !b.closest(editorSelector) && /^(?:Select model, current |选择模型，当前 )/.test(b.getAttribute("aria-label") ?? "") &&
         b.closest("[data-composer-card]") === card);
       const trigger = candidates[0];
       const sessionNode = card.closest("[data-conversation-session]");

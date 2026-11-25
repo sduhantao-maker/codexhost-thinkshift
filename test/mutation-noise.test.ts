@@ -121,3 +121,50 @@ it("continues routing changes from the body-level Web portal after activation", 
   await frame();
   expect(C).toHaveBeenCalledOnce();
 });
+
+it("shares one Desktop observer and keeps unrelated Web composer tools quiet", async () => {
+  const NativeObserver = globalThis.MutationObserver;
+  let created = 0;
+  vi.stubGlobal("MutationObserver", class extends NativeObserver {
+    constructor(callback: MutationCallback) { super(callback); created++; }
+  });
+  try {
+    const { A, B, C } = start();
+    expect(created).toBe(2); // Desktop A+B together, plus Web C.
+    const card = document.querySelector("[data-composer-card]")!;
+    const send = document.createElement("button");
+    card.append(send);
+    for (let i = 0; i < 4; i++) {
+      send.disabled = !send.disabled;
+      send.setAttribute("aria-label", send.disabled ? "Send" : "Send message");
+      send.replaceChildren(document.createElement("span"));
+      await frame();
+    }
+    expect(A).not.toHaveBeenCalled(); expect(B).not.toHaveBeenCalled(); expect(C).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("discovers a late Web trigger and linked portal, then drops the old portal on reassociation", async () => {
+  const card = document.querySelector("[data-composer-card]")!;
+  const trigger = card.querySelector("button")!;
+  trigger.remove();
+  const { A, B, C } = start();
+  const wrapper = document.createElement("div");
+  wrapper.append(trigger); card.append(wrapper);
+  await frame();
+  expect(C).toHaveBeenCalledOnce(); C.mockClear();
+  const old = document.getElementById("web-menu")!;
+  const replacement = document.createElement("div");
+  replacement.id = "replacement-menu";
+  const label = document.createTextNode("Low"); replacement.append(label);
+  document.body.append(replacement);
+  await frame(); expect(C).not.toHaveBeenCalled();
+  trigger.setAttribute("aria-controls", replacement.id);
+  await frame(); expect(C).toHaveBeenCalledOnce(); C.mockClear();
+  old.append(document.createTextNode("old label"));
+  await frame(); expect(C).not.toHaveBeenCalled();
+  label.data = "High"; await frame(); expect(C).toHaveBeenCalledOnce(); C.mockClear();
+  wrapper.remove(); await frame(); expect(C).toHaveBeenCalledOnce(); C.mockClear();
+  label.data = "Low"; await frame(); expect(C).not.toHaveBeenCalled();
+  expect(A).not.toHaveBeenCalled(); expect(B).not.toHaveBeenCalled();
+});

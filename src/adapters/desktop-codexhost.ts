@@ -1,5 +1,5 @@
 import { normalizeTiers, type TierOption } from "../core/tiers";
-import { nativeChildren, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
+import { editorSelector, nativeChildren, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
 
 // v0.26.1 renderer-model-picker.ts owns two separate manual popovers on document.body.
 function menuFor(control: Element, id: string) {
@@ -119,6 +119,7 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
 export const readDesktopHarness: PickerProbe = warn => {
   const snapshots: PickerSnapshot[] = [];
   for (const root of document.querySelectorAll<HTMLElement>("div[data-codexhost-model-control]")) {
+    if (root.closest(editorSelector)) continue;
     const snapshot = readControl(root, warn);
     if (snapshot) snapshots.push(snapshot);
   }
