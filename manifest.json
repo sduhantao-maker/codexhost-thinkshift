@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "model-tier-picker",
+  "name": { "en": "Model Tier Picker", "zh-CN": "模型档位选择" },
+  "version": "0.1.0",
+  "description": {
+    "en": "Select a model's reasoning level with a slider that follows its supported tiers.",
+    "zh-CN": "通过滑杆选择思考强度，可选档位随模型变化。"
+  },
+  "author": "sduhantao-maker",
+  "categories": ["interface"],
+  "desktop": { "apiVersion": 1, "script": "desktop.js", "style": "desktop.css" },
+  "web": { "apiVersion": 1, "entry": "web/index.mjs", "style": "web/style.css" }
+}
