@@ -17,7 +17,7 @@
   --mtp-badge-ink: light-dark(#952240, #ffb3bf);
   --mtp-tick-hot: light-dark(#a42646, #ff7a8a);
   --mtp-desc-hot: light-dark(#ab293a, #ff6b6b);
-  --mtp-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 18' preserveAspectRatio='none'%3E%3Cpath d='M0 6 Q18 4 38 8 T78 6 T116 2 T160 1 L160 17 Q140 13 116 14 T78 14 T38 14 T0 12Z'/%3E%3C/svg%3E");
+  --mtp-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 28' preserveAspectRatio='none'%3E%3Cpath d='M0 9 C20 9 25 16 43 13 S70 5 86 7 S112 5 129 3 S150 2 160 1 L160 27 C139 24 133 18 116 21 S88 25 70 23 S50 21 36 22 S11 17 0 17Z'/%3E%3C/svg%3E");
   --mtp-rainbow: repeating-linear-gradient(90deg, #5eead4 0%, #60a5fa 7%, #a78bfa 14%, #f472b6 21%, #fb923c 29%, #facc15 36%, #4ade80 43%, #5eead4 50%);
   --mtp-focus: var(--dsw-focus-ring-color, light-dark(#406da7, #9dc9ff));
 }
@@ -63,21 +63,19 @@
 .mtp-rail { position: absolute; inset: 0 var(--mtp-inset); pointer-events: none; }
 .mtp-fill {
   position: absolute; left: calc(7px - var(--mtp-inset)); top: 50%; transform: translateY(-50%);
-  width: calc(var(--mtp-progress) + var(--mtp-inset) - 7px); height: 18px;
+  width: calc(var(--mtp-progress) + var(--mtp-inset) - 7px); height: 28px;
   mask-image: linear-gradient(90deg, rgb(0 0 0 / 42%), black 90%);
-  filter: drop-shadow(0 0 .6px var(--mtp-dot));
   transition: width 180ms cubic-bezier(.2,.8,.2,1);
 }
-/* Scale the wave envelope with the fill. The dots keep their pitch as the thumb moves. */
-.mtp-fill::before, .mtp-fill::after {
-  content: ''; position: absolute; inset: 0; background: var(--mtp-dot);
-  mask-image: radial-gradient(circle, black .9px, transparent 1.3px), var(--mtp-wave);
-  mask-size: 4px 4px, 100% 100%; mask-repeat: repeat, no-repeat; mask-composite: intersect;
-}
-/* The wider dots fade in along the wave toward the thumb. */
+/* The wave widens toward the thumb while the dots keep their own radius and pitch. */
 .mtp-fill::after {
-  mask-image: radial-gradient(circle, black 1.15px, transparent 1.65px), var(--mtp-wave), linear-gradient(90deg, transparent, black);
-  mask-size: 4px 4px, 100% 100%, 100% 100%; mask-repeat: repeat, no-repeat, no-repeat;
+  content: ''; position: absolute; inset: 0; background: var(--mtp-dot);
+  mask-image: radial-gradient(circle, black .7px, transparent .95px), var(--mtp-wave);
+  mask-size: 3px 3px, 100% 100%; mask-repeat: repeat, no-repeat; mask-composite: intersect;
+}
+.mtp-slider[data-extreme="true"] .mtp-fill { filter: saturate(.82); }
+.mtp-slider[data-extreme="true"] .mtp-fill::before {
+  content: ''; position: absolute; inset: 30% 0; filter: blur(6px); opacity: .35;
 }
 .mtp-slider[data-extreme="true"] .mtp-fill::before, .mtp-slider[data-extreme="true"] .mtp-fill::after {
   background-image: var(--mtp-rainbow); background-size: 200% 100%;
