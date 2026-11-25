@@ -209,6 +209,23 @@ describe("tier slider", () => {
     expect(s.el.querySelector(".mtp-static")).toBeNull();
   });
 
+  it("switches between eight native stops, three stops, and no stops without inventing tiers", () => {
+    const ids = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "research"];
+    const s = setup(ids, "research");
+    const track = trackIn(s.el);
+    expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(8);
+    expect(track.getAttribute("aria-valuemax")).toBe("7");
+    expect(track.getAttribute("aria-valuetext")).toBe("research：该模型的最高档位，耗时与额度消耗更高。");
+    expect(s.el.dataset.extreme).toBe("false");
+    s.update(tiers(["low", "medium", "high"], "medium"));
+    expect(track.getAttribute("aria-valuemax")).toBe("2");
+    expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(3);
+    s.update(tiers([]));
+    expect(s.el.hidden).toBe(true);
+    expect(trackIn(s.el)).toBeNull();
+    expect(s.onCommit).not.toHaveBeenCalled();
+  });
+
   it("leaves Escape to the host and tears down listeners, pending commits and mounted nodes", () => {
     vi.useFakeTimers();
     const s = setup();
