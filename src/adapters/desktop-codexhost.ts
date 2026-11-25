@@ -97,6 +97,8 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
     for (const button of modelButtons.values()) marks.push([button, "row"]);
     const search = models.querySelector(':scope > div > input[type="search"]');
     const group = models.querySelector(':scope > div > div > [role="presentation"]');
+    const header = search?.parentElement;
+    if (header && group?.parentElement?.parentElement === header) marks.push([header, "header"]);
     if (search && !search.hasAttribute("hidden")) marks.push([search, "search"]);
     if (group) marks.push([group, "group"]);
   }

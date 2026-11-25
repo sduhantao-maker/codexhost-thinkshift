@@ -138,6 +138,7 @@ describe("A · renderer-owned picker", () => {
     expect(open.sliderParent).toBe(host.main);
     expect(open.marks).toContainEqual([host.secondary, "hidden"]);
     const search = host.models.querySelector("input")!;
+    expect(open.marks).toContainEqual([search.parentElement, "header"]);
     expect(open.marks).not.toContainEqual([search, "search"]);
     search.hidden = false;
     expect(readDesktopHarness(warn)[0]!.marks).toContainEqual([search, "search"]);
