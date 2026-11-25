@@ -181,6 +181,7 @@ describe("tier slider", () => {
     const s = setup(ids, "auto");
     s.onCommit.mockImplementation((id: string) => s.update(tiers(ids, id)));
     expect(s.el.dataset.neutral).toBe("true");
+    expect(trackIn(s.el).hasAttribute("aria-valuenow")).toBe(false);
     expect(trackIn(s.el).getAttribute("aria-valuetext")).toContain("自动");
     expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(6);
     expect(s.el.querySelector(".mtp-auto")?.getAttribute("aria-pressed")).toBe("true");
@@ -189,6 +190,15 @@ describe("tier slider", () => {
     s.el.querySelector<HTMLButtonElement>(".mtp-auto")!.click();
     expect(s.el.dataset.neutral).toBe("true");
     expect(s.onCommit.mock.calls).toEqual([["ultra"], ["auto"]]);
+  });
+
+  it("exposes an unknown native selection as text and restores numeric ARIA on a known stop", () => {
+    const s = setup(codex, "unlisted");
+    const track = trackIn(s.el);
+    expect(track.hasAttribute("aria-valuenow")).toBe(false);
+    expect(track.getAttribute("aria-valuetext")).toBe("unlisted");
+    s.update(tiers(codex, "low"));
+    expect(track.getAttribute("aria-valuenow")).toBe("0");
   });
 
   it("renders an empty, static, or auto-plus-static control according to the available tiers", () => {

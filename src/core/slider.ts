@@ -110,7 +110,8 @@ export function createTierSlider(options: SliderOptions) {
     auto.disabled = disabled;
     single.setAttribute("aria-pressed", String(index === 0));
     single.disabled = disabled || !model.autoOption;
-    track.setAttribute("aria-valuenow", String(Math.max(index, 0)));
+    if (index < 0) track.removeAttribute("aria-valuenow");
+    else track.setAttribute("aria-valuenow", String(index));
     track.setAttribute("aria-valuetext", text ? `${label}${zh ? "：" : ": "}${text}` : label);
     track.setAttribute("aria-disabled", String(disabled));
     for (const tick of ticks.querySelectorAll("button")) {
