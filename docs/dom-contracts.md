@@ -40,7 +40,22 @@
 
 ## B · Codex Desktop 原生 Codex 会话
 
-同一 `[data-codex-composer-root]` 中，宿主枚举 `button[aria-haspopup="menu"], button[data-composer-navigation-target="reasoning"]`，排除自己的控件及属于另一 composer 的按钮，识别正常、重试或加载状态，最终要求候选唯一。正常按钮的一条明确路径还要求 `data-codex-intelligence-trigger="true"` 和 `data-composer-navigation-target="reasoning"` 同时成立；其余分支会检查 React 内部状态。重试、加载都不能当作可选档位的菜单。这里仅记录触发器证据，原生菜单、档位 id 及其生命周期留待 Phase 4 侦察。[renderer-composer-dom.ts L67、247–289、352–366、884–895](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/renderer-composer-dom.ts#L247)
+**Codex Framework 158.0.8127.89 的 B 使用原生选择器。** 普通刻度表示模型与推理档位的组合。逐档调用 `.click()` 所需的原生档位按钮和档位 id 并未出现在这些刻度上。该版本由宿主负责显示、选择和提交，插件对 B 的 DOM 挂载和标记数均为零。
+
+上游在 `[data-codex-composer-root]` 内查找 `button[aria-haspopup="menu"]` 和 `button[data-composer-navigation-target="reasoning"]`，排除其他输入框、外部 Harness 控件、加载和重试按钮。插件只使用公开 DOM 属性识别模型触发器。[renderer-composer-dom.ts L247–289、352–366](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/renderer-composer-dom.ts#L247)
+
+| 发行包中的位置 | 可核查的结构与行为 |
+| --- | --- |
+| `Contents/Resources/app.asar` 内的 `webview/assets/async/79584.e0d24f5cb0.js`，SHA-256 前缀 `5c2f7e304cd2a73f` | 正常触发器有 `data-composer-navigation-target="reasoning"`、`aria-haspopup="menu"`、`aria-expanded` 和 `data-selected-reasoning-effort`。展开标签里可见 `data-model-selection-label`。组件把当前选择表示成模型与 effort 的组合，并将 power 选项的 model 和 reasoningEffort 一起传给选择逻辑。 |
+| 同一归档中的 `webview/assets/async/564125.bd853473f6.js`，SHA-256 前缀 `f59160d396622264` | `[role="group"][data-model-picker-view]` 包含 `simple` 与 `advanced` 两种视图。`simple` 的 `[data-model-picker-power-slider]` 内，普通刻度是带 `data-selected` 的 span。它们以选项 id 作为 React key，DOM 中没有逐档 id 或点击处理器。末端显式选项才生成带 `aria-pressed` 的按钮。滑杆以数值索引预览和提交组合预设。`advanced` 的 `[role="menuitemradio"][aria-checked]` 包含模型行和 Default 行，模型选中标志为 `data-model-selected`。 |
+
+上述两份静态资源的内容散列已逐一匹配 ASAR 目录。夹具测试覆盖已识别视图的零改动、陌生变体的单次告警，以及调试开启后的脱敏输出。它们验证插件行为，实机上的界面外观留待安装验收。
+
+### 未知 B 变体的本地诊断
+
+只有排查新版宿主时才需要采集。用户可在 Codex 渲染器开发者工具的 Console 执行 `localStorage.setItem("model-tier-picker:debug", "1")`，然后打开原生模型菜单。探针要求同一输入框中只有一个符合条件的模型触发器，且其 `aria-controls` 明确指向一个菜单。关联缺失或目标位于其他输入框时跳过。已识别的原生视图始终沿用宿主控件。
+
+在 Console 的 Debug 级别下筛选 `[model-tier-picker] nativePickerSkeleton` 即可查看最近一次输出。宿主提供 storage 时，同一结构写入插件自己的 `nativePickerSkeleton` 键。每次开菜单最多采集一次，未识别提示每个适配器实例最多一次。结构仅保留有限深度的控件树、白名单中的角色、状态、类名前缀和档位词。模型标识、自由文本和任意属性值经过省略或脱敏，输入框和会话区域不参与遍历。检查完执行 `localStorage.removeItem("model-tier-picker:debug")` 即可关闭后续采集。已核实的 158 版本无需提供诊断记录。
 
 ## 挂载、更新与退路
 
