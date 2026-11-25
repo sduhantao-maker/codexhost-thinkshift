@@ -75,7 +75,7 @@ C 按当前输入框所属会话识别 Harness。会话列表提供身份时，�
 
 Desktop 的 `api.dom.mount(node, parent, position)` 接收自有节点。Web 的 `api.dom.mount(parent, position)` 在原地新建容器，返回 `{container, dispose}`；在该容器内渲染插件内容。两端都通过 `dom.mark/unmark` 标记原生节点，但属性名前缀分别为 `data-cx-model-tier-picker-` 和 `data-cx-ext-model-tier-picker-`。卸载时宿主撤回 mark 和挂载；通过 `api.track` 或 `api.signal` 回收插件自己的 observer、事件、计时器和待执行帧。插件只能借用户操作代点本次快照中的原生选项。API 没有公开模型目录及模型设置方法。[desktop-extension-api.ts L56–72、193–201、258–283、366–394](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/renderer-extension/src/desktop-extension-api.ts#L193) · [web-native-extensions.ts L26–51](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/packages/shared-contracts/src/web-native-extensions.ts#L26) · [Web api.ts L121–142、183–239、330–357](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-codexhost/src/client/native-extensions/api.ts#L183)
 
-每个适配器用一个 observer 合并同一帧的相关变化。除子节点、选中、展开、hidden 和原生 data 属性外，忙碌状态要观察 `aria-busy` 与 `disabled`，以免已打开的滑杆继续接受提交。每次协调先比对原生节点身份，忽略自有节点和 mark 引起的变更；关联失效就撤掉对应挂载和 mark。正常的菜单关闭、0 档或目录加载不报告结构错误；已识别到模型控件但无法验证结构时保留原生界面，同一适配器每次会话最多告警一次。
+Desktop 的 A、B 共用一个 MutationObserver，Web 的 C 使用独立的观察器。文档层发现控件和菜单的挂载、替换及身份变化。A 在模型控件、agent control 和两个菜单内观察选项文字与状态。C 在输入工具卡片内定位模型和 Harness 按钮，只观察这两个控件、关联 portal 及会话和 Harness 的身份属性。B 只观察推理触发器的 `aria-expanded`、`aria-controls`。对话流式输出和输入框编辑不会触发扫描；每个适配器将同一帧的相关变化合并处理。每次协调先比对原生节点身份，忽略自有节点和 mark 引起的变更；关联失效就撤掉对应挂载和 mark。正常的菜单关闭、0 档或目录加载不报告结构错误；已识别到模型控件但无法验证结构时保留原生界面，同一适配器每次会话最多告警一次。
 
 检查点 1 确认了以下接管条件。
 

@@ -39,7 +39,7 @@ Opus 4.6 的演示截图只画 `low, medium, high, max` 四档。运行时若目
 | Codex Desktop 中的原生 Codex 会话 | Codex Framework 158.0.8127.89 的 Power 刻度可以同时切换模型和思考档位。此版本保留整套原生 Power 控件及其提交行为。 |
 | codexhost Web / native-shell | 首次展开并能把每个标签唯一对应到原生 id 后启用滑杆。已覆盖 Codex、Claude Code、Pi、GitHub Copilot 和本地 Antigravity 的可核实选项。DeepSeek、WorkBuddy、远端 Antigravity，以及身份或标签有歧义的控件保留原生界面。 |
 
-Web 将核实过的档位保存在当前会话内存中，按 Harness 和模型区分。观察到目录或 Harness 变化时会清空缓存，下一次展开时重新核实。各界面的选择器依据见 [DOM 契约](docs/dom-contracts.md)。
+首次展开模型菜单前，Web 输入框沿用原生胶囊，不显示插件信号格。Web 将核实过的档位保存在当前会话内存中，按 Harness 和模型区分。观察到目录或 Harness 变化时会清空缓存，下一次展开时重新核实。各界面的选择器依据见 [DOM 契约](docs/dom-contracts.md)。
 
 ## 安装
 

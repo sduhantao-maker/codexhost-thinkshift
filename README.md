@@ -39,7 +39,7 @@ The Opus 4.6 demo screenshot shows only `low, medium, high, max`. The live picke
 | Native Codex session in Codex Desktop | In Codex Framework 158.0.8127.89 a Power stop can change both the model and its reasoning effort. The entire Power picker stays native. |
 | codexhost Web / native-shell | Open the menu once so the picker can match each label to a unique native id. The verified mappings cover Codex, Claude Code, Pi, GitHub Copilot and local Antigravity. DeepSeek, WorkBuddy, remote Antigravity and ambiguous controls keep the native menu. |
 
-The Web adapter caches verified options in memory for the current session, keyed by Harness and model. It clears the cache when it observes a Harness or catalog change and checks the options again when the menu opens. [DOM contracts](docs/dom-contracts.md)
+Before the model menu first opens, the Web composer keeps its native chip and shows no extension signal bars. The Web adapter caches verified options in memory for the current session, keyed by Harness and model. It clears the cache when it observes a Harness or catalog change and checks the options again when the menu opens. [DOM contracts](docs/dom-contracts.md)
 
 ## Install
 
