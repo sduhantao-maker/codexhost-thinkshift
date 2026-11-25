@@ -1,6 +1,6 @@
 import type { TierModel } from "../core/tiers";
 
-export type Marker = "hidden" | "card" | "row" | "search" | "group" | "tail" | "icon";
+export type Marker = "hidden" | "card" | "row" | "search" | "group" | "tail" | "icon" | "header";
 
 export interface PickerSnapshot {
   trigger: HTMLButtonElement;

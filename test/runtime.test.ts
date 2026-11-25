@@ -76,3 +76,43 @@ it("warns once for an unrecognised picker and leaves native controls unchanged",
   }
   expect(warn).toHaveBeenCalledTimes(1); expect(document.body.innerHTML).toBe(original); stop();
 });
+
+it("reuses desktop mount roots on reopen and repairs the slider after a native replacement", async () => {
+  const { parent, snapshot } = fixture();
+  let run: FrameRequestCallback = () => {};
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { run = fn; return 1; });
+  let opened = true;
+  const { sliderParent, ...closed } = snapshot;
+  const host = desktopHarness();
+  const mount = vi.spyOn(host.api.dom, "mount");
+  const stop = startPicker("A", () => [opened ? snapshot : closed], desktopDom(host.api));
+  const refresh = async () => {
+    snapshot.trigger.setAttribute("aria-expanded", String(opened));
+    await Promise.resolve(); run(0);
+  };
+  for (let i = 0; i < 3; i++) {
+    opened = false; await refresh(); expect(parent.querySelector("[role=slider]")).toBeNull();
+    opened = true; await refresh(); expect(parent.querySelectorAll("[role=slider]")).toHaveLength(1);
+  }
+  parent.querySelector(".mtp-slider")!.remove();
+  await Promise.resolve(); run(1);
+  expect(sliderParent!.querySelectorAll(".mtp-slider")).toHaveLength(1);
+  expect(new Set(mount.mock.calls.map(([root]) => root)).size).toBe(3);
+  stop();
+});
+
+it("restores earlier native marks when a later mount step fails", () => {
+  const { snapshot } = fixture();
+  const original = document.body.innerHTML;
+  const host = desktopHarness();
+  const mark = host.api.dom.mark;
+  host.api.dom.mark = (el, name) => {
+    if (el.tagName === "BUTTON") throw new Error("Fixture mark failure");
+    mark(el, name);
+  };
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const stop = startPicker("A", () => [snapshot], desktopDom(host.api));
+  expect(warn).toHaveBeenCalledOnce();
+  expect(document.body.innerHTML).toBe(original);
+  stop();
+});

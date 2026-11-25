@@ -1,6 +1,6 @@
 import { createTierSlider } from "../core/slider";
 import { createTriggerBadge } from "../core/trigger-badge";
-import { ownSelector, type PickerProbe, type PickerSnapshot } from "./types";
+import { ownSelector, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
 
 type Position = "prepend" | "append";
 interface HostApi {
@@ -49,32 +49,49 @@ function attach(host: HostDom, mounted: Mounted | undefined, child: HTMLElement,
 function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: string) => void) {
   let current = initial;
   const chip = createTriggerBadge(initial.tiers);
+  // Desktop retains every mounted root until deactivation. Reuse this root when the popover reopens.
+  const slot = document.createElement("div");
+  slot.className = "mtp-slot";
+  let language = document.documentElement.lang;
   let bars: Mounted | undefined;
   let badge: Mounted | undefined;
   let panel: Mounted | undefined;
   let slider: ReturnType<typeof createTierSlider> | undefined;
-  let marks: PickerSnapshot["marks"] = [];
+  const marks: [Element, Marker][] = [];
 
   function update(next: PickerSnapshot, nativeDelivery: boolean) {
     const active = document.activeElement;
     const restoreFocus = !!active && next.marks.some(([el, name]) => name === "hidden" && el.contains(active));
+    if (next.modelKey !== current.modelKey || language !== document.documentElement.lang) {
+      slider?.destroy(); slider = undefined;
+    }
+    language = document.documentElement.lang;
     current = next;
     bars = attach(host, bars, chip.signal, next.chipParent, "prepend");
     badge = attach(host, badge, chip.badge, next.chipParent, "append");
     chip.update(next.tiers);
+    let layout = false;
     if (next.sliderParent) {
       if (!slider) slider = createTierSlider({ model: next.tiers, disabled: next.busy, onCommit: select });
       else if (nativeDelivery) slider.update(next.tiers, next.busy);
-      panel = attach(host, panel, slider.el, next.sliderParent, "append");
+      layout = slot.firstChild !== slider.el || !panel || panel.root.parentElement !== next.sliderParent ||
+        (panel.root !== slot && slot.parentElement !== panel.root);
+      if (slot.firstChild !== slider.el) slot.replaceChildren(slider.el);
+      panel = attach(host, panel, slot, next.sliderParent, "append");
     } else {
       panel?.dispose(); panel = undefined;
       slider?.destroy(); slider = undefined;
     }
-    for (const [el, name] of marks)
-      if (!next.marks.some(([target, key]) => target === el && key === name)) host.api.dom.unmark(el, name);
-    for (const [el, name] of next.marks)
-      if (!marks.some(([target, key]) => target === el && key === name)) host.api.dom.mark(el, name);
-    marks = next.marks;
+    for (let i = marks.length - 1; i >= 0; i--) {
+      const [el, name] = marks[i]!;
+      if (next.marks.some(([target, key]) => target === el && key === name)) continue;
+      host.api.dom.unmark(el, name); marks.splice(i, 1);
+    }
+    for (const [el, name] of next.marks) {
+      if (marks.some(([target, key]) => target === el && key === name)) continue;
+      host.api.dom.mark(el, name); marks.push([el, name]);
+    }
+    if (layout) slider?.layout();
     if (restoreFocus) focusSlider();
   }
 
@@ -90,7 +107,7 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
     dispose() {
       panel?.dispose(); slider?.destroy(); bars?.dispose(); badge?.dispose(); chip.destroy();
       if (!host.api.signal.aborted) for (const [el, name] of marks) host.api.dom.unmark(el, name);
-      marks = [];
+      marks.length = 0;
     },
   };
 }
@@ -102,7 +119,7 @@ function relevant(record: MutationRecord) {
   const target = elementOf(record.target);
   if (!target) return false;
   if (target.closest(ownSelector)) {
-    return record.type === "childList" && target.classList.contains("mtp-mount") && record.removedNodes.length > 0;
+    return record.type === "childList" && target.matches(".mtp-mount, .mtp-slot") && record.removedNodes.length > 0;
   }
   if (record.type === "childList" && !record.removedNodes.length && record.addedNodes.length) {
     return Array.from(record.addedNodes).some(node => !(node instanceof Element && node.matches(ownSelector)));
@@ -151,9 +168,6 @@ export function startPicker(surface: "A" | "B" | "C", probe: PickerProbe, host: 
     for (const [trigger, view] of views) if (!live.has(trigger)) { view.dispose(); views.delete(trigger); }
     for (const next of snapshots) {
       let view = views.get(next.trigger);
-      if (view && view.current.modelKey !== next.modelKey) {
-        view.dispose(); views.delete(next.trigger); view = undefined;
-      }
       if (!view) {
         view = presentPicker(next, host, id => select(next.trigger, id));
         views.set(next.trigger, view);
