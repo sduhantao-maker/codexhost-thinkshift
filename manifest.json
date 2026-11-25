@@ -9,6 +9,13 @@
   },
   "author": "sduhantao-maker",
   "categories": ["interface"],
+  "icon": "assets/icon.png",
+  "screenshots": [
+    "assets/gpt-ultra-zh.png",
+    "assets/gpt-ultra-light-en.png",
+    "assets/gemini-3-zh.png",
+    "assets/haiku-auto-en.png"
+  ],
   "desktop": { "apiVersion": 1, "script": "desktop.js", "style": "desktop.css" },
   "web": { "apiVersion": 1, "entry": "web/index.mjs", "style": "web/style.css" }
 }
