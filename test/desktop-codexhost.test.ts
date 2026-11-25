@@ -151,6 +151,17 @@ describe("A · renderer-owned picker", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("distinguishes the same model key when the composer changes Harness", () => {
+    const host = fixture();
+    const agent = document.createElement("div");
+    agent.dataset.codexhostAgentControl = host.root.dataset.codexhostModelControl!;
+    agent.innerHTML = '<button><span data-agent="first"></span></button>';
+    host.root.before(agent);
+    const previous = readDesktopHarness(vi.fn())[0]!.modelKey;
+    agent.querySelector("span")!.dataset.agent = "second";
+    expect(readDesktopHarness(vi.fn())[0]!.modelKey).not.toBe(previous);
+  });
+
   it("leaves zero and off-only standalone menus intact, including their trigger and selection text", () => {
     const host = fixture();
     const warn = vi.fn();

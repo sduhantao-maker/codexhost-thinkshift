@@ -103,8 +103,12 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
     if (group) marks.push([group, "group"]);
   }
 
+  const harnesses = Array.from(document.querySelectorAll<HTMLElement>("[data-codexhost-agent-control]"))
+    .filter(control => control.dataset.codexhostAgentControl === composer);
+  if (harnesses.length > 1) return invalid();
+  const harnessId = harnesses[0]?.querySelector(":scope > button > span[data-agent]")?.getAttribute("data-agent");
   return {
-    trigger, chipParent: trigger, modelKey: currentModel.dataset.modelId!, marks,
+    trigger, chipParent: trigger, modelKey: JSON.stringify([harnessId ?? "", currentModel.dataset.modelId]), marks,
     tiers: normalizeTiers(options, selected?.id), busy: isBusy(trigger),
     ...(open && { sliderParent: main, focusFrom: [trigger, main, openModels, ...tierButtons.values()] }),
     selectTier: id => select(tierButtons.get(id), main, trigger),
