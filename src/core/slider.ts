@@ -76,9 +76,10 @@ export function createTierSlider(options: SliderOptions) {
       ticks.replaceChildren(...model.stops.map((option, index) => {
         const tick = button("tick");
         tick.dataset.index = String(index);
+        tick.style.setProperty("--mtp-tick", String(index));
         tick.dataset.extreme = String(isExtremeId(option.id));
         tick.tabIndex = -1;
-        tick.textContent = shortLabel(option, locale);
+        tick.textContent = tick.title = shortLabel(option, locale);
         return tick;
       }));
       // The slider exposes the same values and descriptions to assistive technology.
