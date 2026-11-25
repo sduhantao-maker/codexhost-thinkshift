@@ -91,7 +91,7 @@ function protocol(chrome) {
 }
 
 // Measure the rendered text too: equal-width tick buttons can fit while their labels overlap.
-function measure() {
+function measure(name) {
   const fixture = document.querySelector(".fixture");
   if (!fixture) throw new Error("Missing screenshot fixture");
   const box = fixture.getBoundingClientRect();
@@ -115,8 +115,13 @@ function measure() {
       text.width > tick.getBoundingClientRect().width + 1) {
       throw new Error(`Clipped or overlapping tick ${tick.textContent} (${text.left.toFixed(1)}–${text.right.toFixed(1)}, button ${tick.clientWidth}px, card ${bounds.left}–${bounds.right}${collision ? ", overlaps " + collision.label : ""})`);
     }
-    visible.push({ text, label: tick.textContent });
+    visible.push({ text, top: tick.getBoundingClientRect().top, label: tick.textContent });
   }
+  const rows = new Set(visible.map(tick => tick.top)).size;
+  const needsTwoRows = visible.some((tick, i) => i > 0 && visible[i - 1].text.right > tick.text.left);
+  if (rows > 1 && !needsTwoRows) throw new Error("A second tick row was used without a text collision");
+  if (name === "zh-CN/pi-7" && (visible.length !== 7 || rows !== 1))
+    throw new Error("The seven Chinese Pi labels should fit on one row");
   return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, scale: 1 };
 }
 
@@ -174,7 +179,7 @@ try {
   const scenes = await evaluate("window.picker.scenes");
   assert.equal(new Set(scenes).size, scenes.length, "Duplicate screenshot name");
   async function capture(name) {
-    const clip = await evaluate(`(${measure.toString()})()`);
+    const clip = await evaluate(`(${measure.toString()})(${JSON.stringify(name)})`);
     const { data } = await send("Page.captureScreenshot", { format: "png", clip, captureBeyondViewport: true });
     const target = path.join(out, name + ".png");
     await mkdir(path.dirname(target), { recursive: true });
@@ -200,7 +205,19 @@ try {
   await render("zh-CN/gpt-low");
   assert.equal(await animations(), 0, "Ordinary tiers must be still");
   await render("zh-CN/gpt-ultra");
-  assert.ok(await animations() > 0, "Ultra should animate");
+  assert.equal(await animations(), 2, "The Ultra dots and their glow should animate together");
+  const visual = await evaluate(`(() => {
+    const card = document.querySelector("[data-mtp-card]");
+    const fill = card.querySelector(".mtp-fill");
+    const glow = getComputedStyle(fill, "::before");
+    const dots = getComputedStyle(fill, "::after");
+    const row = getComputedStyle(card.querySelector('[data-mtp-row][aria-checked="false"]'));
+    const selected = getComputedStyle(card.querySelector('[data-mtp-row][aria-checked="true"]'));
+    return [getComputedStyle(card).backgroundColor, row.fontSize, row.fontWeight, selected.fontWeight,
+      dots.maskSize, glow.filter, glow.opacity, glow.backgroundImage === dots.backgroundImage];
+  })()`);
+  assert.deepEqual(visual, ["rgba(58, 58, 61, 0.94)", "14px", "500", "600",
+    "3px 3px, 100% 100%", "blur(6px)", "0.35", true]);
   await setMedia("reduce");
   await render("zh-CN/gpt-ultra");
   assert.equal(await animations(), 0, "Reduced motion must stop the animation");
