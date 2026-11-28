@@ -1,5 +1,121 @@
 # 更新日志 / Changelog
 
+## 0.2.0
+
+- 更名为「思考换挡」（ThinkShift），换用新图标，补充插件市场的详情介绍，并上架 CodexHost 插件市场。扩展 ID 仍为 `model-tier-picker`，已安装的版本可以直接升级，已记住的档位也会保留。
+- Renamed to ThinkShift with a new icon and store details, and listed in the CodexHost extension market. The extension ID stays `model-tier-picker`, so existing installs upgrade in place and keep their remembered tiers.
+
+## 0.1.22
+
+- 修复新开对话、发送首条消息后或页面刷新后，输入框的信号格和档位徽标变灰，需要重新展开模型菜单才恢复紫色的问题。已核实的档位目录改为按主机共享，并保存在浏览器本地；本机所有对话共用，远程主机各自独立。Harness 标识短暂变化或菜单暂时无法核实时，也不再清空已记住的档位。
+- Fixed the composer signal and tier badge turning gray in new conversations, after the first message or after a reload until the model menu was opened again. Verified tier directories are now shared per Host and kept in local browser storage: local conversations share one, remote Hosts stay separate. Brief Harness identity changes and menus that cannot be verified no longer erase remembered tiers.
+
+## 0.1.21
+
+- 每个滑杆档位都有彩虹波浪。最低档也会在滑块左侧露出一段彩色网点，开启「减少动态效果」时保留静态彩虹。
+- Every slider stop shows the rainbow wave, including a short visible band at the lowest stop. Reduce Motion keeps the colors still.
+
+## 0.1.20
+
+- 移除滑杆下方的档位按钮行。拖动时，面板右上角实时显示当前经过的档位；松手提交。
+- Removed the tier buttons beneath the slider. The upper-right badge previews each tier as you drag. Release to select it.
+
+## 0.1.19
+
+- 滑杆下方的档位名称统一排成一行。空间充足时水平显示，拥挤时一同倾斜，各档仍对齐自己的刻度。
+- Tier labels share a single row. They stay horizontal when space permits and tilt together in narrower pickers.
+
+## 0.1.18
+
+- 滑轨按当前模型的档位顺序，在最高可选档显示彩虹流光。例如，DeepSeek 的 Max 和六档 GPT 的 Ultra 都会点亮彩虹。
+- The slider shows its rainbow at each model’s highest selectable tier, including DeepSeek Max and six-tier GPT Ultra.
+
+## 0.1.17
+
+- 「思考强度」面板右上角的档位标签也使用首字母大写，打开面板和拖动预览时均显示 Ultra、Max 等名称。
+- Capitalized the tier badge in the picker header, including while dragging between tiers.
+
+## 0.1.16
+
+- 左侧信号灯使用四根固定 3 像素宽的柱子和 1 像素等距留白，修正加粗后柱间空隙看起来一宽一窄的问题。
+- Fixed uneven-looking gaps in the composer signal with four fixed 3-pixel bars spaced 1 pixel apart.
+
+## 0.1.15
+
+- 模型名称左侧的每根信号条从 2.5 像素加宽至 3 像素，格间距仍为 1.5 像素。
+- Widened each composer signal bar from 2.5 to 3 pixels with the same 1.5-pixel gap.
+
+## 0.1.14
+
+- 模型名称右侧的档位徽标首字母大写，例如 Ultra 和 Max。
+- Capitalized the first letter of the tier badge beside the model name, including Ultra and Max.
+
+## 0.1.13
+
+- 移除模型名称左侧信号格的紫色外发光，颜色和呼吸效果只显示在各根信号条内。
+- Removed the outer glow from the composer signal so its color and breathing effect stay inside the bars.
+
+## 0.1.12
+
+- 输入框信号格和档位徽标恢复 0.1.10 的配色与呼吸效果。浅色菜单中的普通档改用更深的石墨灰网点，Ultra 的彩点也加深，左端波纹更清楚。
+- Restored the 0.1.10 composer signal and badge. The light picker uses darker graphite dots for ordinary tiers and deeper rainbow dots at Ultra, with more contrast toward the left of the band.
+
+## 0.1.11
+
+- 浅色主题下，输入框的已点亮信号格和已知档位徽标使用更深的紫色。高光从左到右经过亮格，再扫过徽标底色。开启「减少动态效果」后保留静态深色。
+- In the light theme, the composer uses deeper purple for lit signal bars and ranked badges. A highlight travels across the lit bars and the badge. Reduce Motion keeps the high-contrast colors static.
+
+## 0.1.10
+
+- 松手提交档位后可以在同一面板继续调整。点击面板外或按 Esc 可关闭菜单。滑块经过每个可用刻度时会短暂吸附。说明区按当前菜单宽度预留本模型最长说明所需的高度。
+- Tier changes keep the picker open for further adjustments. Click outside or press Escape to dismiss it. The thumb catches gently at each available notch. The panel reserves enough room for the longest description at its current width.
+
+## 0.1.9
+
+- 修复模型菜单打开时滑杆先在高处闪现、随后贴回按钮的问题。首次显示前检查宿主实际提交的菜单位置；校准期间仍可测量菜单尺寸。
+- Fixed a flash above the model button on opening. The picker checks the host’s committed placement before showing the slider and keeps the menu measurable during that update.
+
+## 0.1.8
+
+- 独立桌面和 Web 菜单按滑杆实际高度定位。首次展开、切换模型子菜单或文字换行时，菜单会跟随输入框按钮。
+- 模型的可选档位和顺序取自当前菜单。自定义档位沿用宿主名称并通过原生按钮提交。切回对话时，输入框直接显示当前档位；此前核实过的目录也会恢复相应的信号强度。
+- The native shell and Web picker remeasure the open menu after the slider changes its size. The current model’s native menu supplies the tier order and custom labels. Returning to a conversation restores its badge immediately and reuses its verified tiers when available.
+
+## 0.1.7
+
+- 修复 CodexHost 0.28.1 独立桌面和 Web 中打开思考强度菜单后仍显示逐项列表的问题。更新了菜单结构识别，继续使用宿主的档位按钮提交选择。
+- Fixed the tier list remaining visible in the CodexHost 0.28.1 native shell and Web UI. The picker now recognizes the updated menu structure and commits through the host’s native tier controls.
+
+## 0.1.6
+
+- 拖动时，波峰跟随手柄的位移推进，往回拖时也跟着折返。停手后平滑回到 0.1.5 的缓慢波动。点带仍是左细右宽，Ultra 沿用原有的六秒彩虹和柔光。
+- The wave follows the thumb’s travel and reverses on the return stroke. When the pointer stops, the band eases back into the 0.1.5 idle flow. The taper, Ultra colors and six-second glow cycle are preserved.
+
+## 0.1.5
+
+- 采用 0.1.2 的点阵、点带宽度、Ultra 彩虹和柔光，仅让原轮廓中的波峰向前移动。开启「减少动态效果」时显示原静态轮廓。
+- Restored the 0.1.2 dot spacing, tapered band, Ultra palette and glow. A traveling wave moves the two band edges together. Reduce Motion uses the original static outline.
+
+## 0.1.4
+
+- 恢复细点阵轨道，普通档显示银白亮带，极限档显示柔和彩色。拖动时点距固定，亮部随手势移动，停手后继续流过已填充的区域。开启「减少动态效果」时显示静态点阵。
+- Restored the fine dotted track. A silver wave passes through the grid at ordinary tiers and takes on soft colors at the extreme tiers. Dragging shifts the wave while dot spacing stays fixed. Reduce Motion keeps the grid still.
+
+## 0.1.3
+
+- 拖动滑块会在轨道里推起水波。慢拖时波纹较浅，快速折返时可看到前后两道波相遇。停手后余波逐渐平息。「减少动态效果」使用静态轨道。
+- Dragging sends a ripple through the track. Slow movements produce a smaller wave, and reversing direction sends a second wave through the first. The wake settles when the pointer stops. Reduce Motion uses the still track.
+
+## 0.1.2
+
+- 输入框信号格随档位从浅蓝紫过渡到亮紫。拖动时预览颜色和格数，松手后档位徽标在宿主确认时更新。开启「减少动态效果」时用静态颜色显示各档。
+- The composer signal changes from periwinkle to violet across each model’s tiers. Dragging previews the color and bar count. The badge updates on confirmation. Reduce Motion keeps the tier colors steady.
+
+## 0.1.1
+
+- 滑块和网点随指针连续移动，松手吸附到最近一档。等待宿主确认时保留所选位置，以三个光点提示进度。输入框在宿主确认后更新信号格。
+- The thumb and dotted track follow the pointer continuously and snap to the nearest tier on release. Three dots indicate a pending selection. The composer bars update when the host confirms the tier.
+
 ## 0.1.0
 
 ### 中文

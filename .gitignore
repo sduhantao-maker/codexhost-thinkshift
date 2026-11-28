@@ -1,4 +1,5 @@
 node_modules/
 dist/
 reference/
+docs/PLAN.md
 .DS_Store

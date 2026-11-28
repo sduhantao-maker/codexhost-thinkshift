@@ -1,8 +1,12 @@
-# Model Tier Picker
+<img src="assets/icon.png" width="96" alt="ThinkShift icon: a rainbow dotted slider on a violet tile">
+
+# ThinkShift
 
 [中文](README.zh-CN.md) · English
 
-In external Harness sessions in Codex Desktop and in codexhost Web, choose a model in the native menu and use the slider to adjust its reasoning effort when supported. Drag to preview each tier’s description and release to select it. Signal bars and a badge on the composer button show the tier confirmed by the host.
+Shift a model’s reasoning effort with a slider.
+
+In external Harness sessions in Codex Desktop and in codexhost Web, choose a model in the native menu and use the slider to adjust its reasoning effort when supported. Drag to preview the tier’s description, signal color and bar count. Release to submit. The composer badge shows the tier confirmed by the host. The picker stays open for further adjustments. Click outside or press Escape to dismiss it.
 
 ![A local demo of the six-stop GPT-6.2-Astra slider with Ultra selected](assets/gpt-ultra-light-en.png)
 
@@ -10,9 +14,9 @@ In external Harness sessions in Codex Desktop and in codexhost Web, choose a mod
 
 ## Using the slider
 
-- Click a label or the track to select a tier immediately. Cancelling a drag restores the host’s current value.
+- The thumb follows the pointer. The dotted band has the 0.1.2 taper. Dragging pushes the crests along the track. Reversing the drag pulls them back. When the thumb holds still, the slower idle wave resumes. The rainbow cycles every six seconds at every stop. The thumb catches gently at each available notch. Text can wrap within the space reserved for this model’s longest description. Three dots pulse while the host confirms the selection. The upper-right badge previews each tier as you drag. You can also click the track to select a tier or press Esc to cancel a drag.
 - With the slider focused, use the arrow keys to step through the tiers or Home and End to jump to an endpoint. The selection is submitted 400 ms after the last arrow or endpoint key. Enter and Space submit immediately. The slider is disabled while the host is applying a selection.
-- Only `ultra` and `ultracode` have the rainbow fill, pink badge and four pink bars. A model that tops out at `max` keeps the standard colors. The picker supports English and Chinese, light and dark themes, and reduced motion.
+- The composer signal breathes slowly and changes from periwinkle to violet across the current model’s tiers. Auto uses a muted purple. Off is still. Reduce Motion preserves the colors and stops the pulse. A short stretch of rainbow remains visible to the left of the thumb even at the lowest tier.
 
 ## Why the number of stops varies
 
@@ -37,13 +41,16 @@ The Opus 4.6 demo screenshot shows only `low, medium, high, max`. The live picke
 | --- | --- |
 | External Harness in Codex Desktop | The picker reads and activates the host’s own tier buttons. Models with no levels or only `off` keep their native controls. |
 | Native Codex session in Codex Desktop | In Codex Framework 158.0.8127.89 a Power stop can change both the model and its reasoning effort. The entire Power picker stays native. |
-| codexhost Web / native-shell | Open the menu once so the picker can match each label to a unique native id. The verified mappings cover Codex, Claude Code, Pi, GitHub Copilot and local Antigravity. DeepSeek, WorkBuddy, remote Antigravity and ambiguous controls keep the native menu. |
+| codexhost Web / native-shell | The current model’s native menu supplies the options and their order. Custom tiers keep their labels and submit through their original buttons. The menu uses the slider’s measured height for positioning. |
 
-Before the model menu first opens, the Web composer keeps its native chip and shows no extension signal bars. The Web adapter caches verified options in memory for the current session, keyed by Harness and model. It clears the cache when it observes a Harness or catalog change and checks the options again when the menu opens. [DOM contracts](docs/dom-contracts.md)
+The composer reads the current tier from its native button. Options verified on the same Host for the Harness, model and language set its signal strength in new conversations, after the first message, on return to a conversation, and after a page reload or extension reload. Local conversations share one directory; each remote Host has its own. The stored directory holds only Host, Harness, model and tier names, never conversation content or IDs. Until a model’s menu has been opened once, the badge displays the native selection. Opening the menu verifies the available stops. [DOM contracts](docs/dom-contracts.md)
 
 ## Install
 
-In codexhost 0.26.1, open **Settings → Plugins → Import plugin → Local .zip**, select `dist/model-tier-picker.zip`, confirm the import and enable **Model Tier Picker**.
+- **From the extension market**: In the CodexHost extension center, search for ThinkShift or 思考换挡, install it and enable it.
+- **Offline**: Download `model-tier-picker-<version>.zip` from [Releases](https://github.com/sduhantao-maker/codexhost-thinkshift/releases) and import it as a local .zip in the extension center.
+
+The extension ID is `model-tier-picker`. Before 0.2.0 it was called Model Tier Picker; earlier installs upgrade in place.
 
 To build the package from source, run these commands from the repository root with Node.js 24 or later.
 
@@ -53,7 +60,7 @@ npm run check
 npm run package
 ```
 
-Version 0.1.0 has been checked with automated tests and local browser fixtures. Import, activation and interaction in the installed host still await verification.
+The icon source is `assets/icon.svg`. Run `python3 scripts/draw-icon.py` to regenerate `assets/icon.png` (requires Google Chrome and Pillow).
 
 ## Privacy and license
 
