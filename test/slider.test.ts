@@ -23,7 +23,7 @@ function trackIn(el: HTMLElement) {
 function pointerSurface(el: HTMLElement) {
   const track = trackIn(el);
   const rail = el.querySelector<HTMLElement>(".mtp-rail")!;
-  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 200, 34));
+  const bounds = vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 0, 200, 34));
   const captured = new Set<number>();
   const capture = vi.fn((id: number) => captured.add(id));
   const release = vi.fn((id: number) => captured.delete(id));
@@ -37,7 +37,7 @@ function pointerSurface(el: HTMLElement) {
   function click(x: number) {
     track.dispatchEvent(new MouseEvent("click", { clientX: x, bubbles: true, detail: 1 }));
   }
-  return { track, capture, release, send, click };
+  return { track, capture, release, bounds, send, click };
 }
 
 function key(track: HTMLElement, value: string) {
@@ -70,7 +70,7 @@ describe("tier slider", () => {
     p.send("pointerdown", 20);
     expect(p.capture).toHaveBeenCalledWith(1);
     p.send("pointermove", 100);
-    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("high");
+    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("High");
     expect(s.el.style.getPropertyValue("--mtp-progress")).toBe("40%");
     p.send("pointermove", 2000);
     expect(s.el.dataset.extreme).toBe("true");
@@ -82,12 +82,69 @@ describe("tier slider", () => {
     p.click(220);
     expect(p.release).toHaveBeenCalledWith(1);
     expect(s.onCommit.mock.calls).toEqual([["ultra"]]);
-    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("ultra");
+    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("Ultra");
     s.update(tiers(codex, "ultra"));
-    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("ultra");
+    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe("Ultra");
   });
 
-  it.each(["pointercancel", "lostpointercapture"])("restores the native value on %s", cancel => {
+  it("slows into each notch, holds briefly and smoothly releases in either direction", () => {
+    const s = setup();
+    const p = pointerSurface(s.el);
+    const progress = () => parseFloat(s.el.style.getPropertyValue("--mtp-progress"));
+    p.send("pointerdown", 35);
+    expect(progress()).toBeCloseTo(7.5);
+    const positions: number[] = [];
+    for (let x = 35; x <= 75; x++) { p.send("pointermove", x); positions.push(progress()); }
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    const at = (x: number) => positions[x - 35]!;
+    expect(at(48)).toBeCloseTo(14); // Outside the attraction zone.
+    expect(at(53)).toBeGreaterThan(16.5);
+    for (let x = 57; x <= 63; x++) expect(at(x)).toBe(20); // Both sides of Medium.
+    expect(at(67)).toBeLessThan(23.5);
+    expect(positions.at(-1)).toBeCloseTo(27.5);
+    for (let x = 75; x >= 53; x--) { p.send("pointermove", x); expect(progress()).toBeCloseTo(at(x)); }
+    expect(p.track.getAttribute("aria-valuenow")).toBe("1");
+    expect(s.onPreview.mock.calls).toEqual([["medium"]]);
+    expect(p.bounds).toHaveBeenCalledOnce();
+    p.send("pointerup", 70);
+    p.click(70);
+    expect(progress()).toBe(20);
+    expect(s.onCommit.mock.calls).toEqual([["medium"]]);
+    s.destroy();
+  });
+
+  it.each([3, 6, 8])("gives all %i native stops a detent, including the endpoints", count => {
+    const options = Array.from({ length: count }, (_, i) => "effort-" + i);
+    const s = setup(options, options[0]);
+    const p = pointerSurface(s.el);
+    p.send("pointerdown", 20);
+    for (let i = 0; i < count; i++) {
+      const center = i / (count - 1);
+      for (const dx of [-2, 2]) {
+        p.send("pointermove", 20 + 200 * center + dx);
+        expect(parseFloat(s.el.style.getPropertyValue("--mtp-progress"))).toBeCloseTo(100 * center);
+      }
+    }
+    expect(s.onCommit).not.toHaveBeenCalled();
+    s.destroy();
+  });
+
+  it("refreshes the hit area when the rail moves during a drag, and snaps even on a no-op drop", () => {
+    const s = setup();
+    const p = pointerSurface(s.el);
+    p.send("pointerdown", 35);
+    p.bounds.mockReturnValue(new DOMRect(100, 0, 200, 34));
+    window.dispatchEvent(new Event("scroll"));
+    p.send("pointermove", 110);
+    expect(parseFloat(s.el.style.getPropertyValue("--mtp-progress"))).toBeCloseTo(4.67, 1);
+    p.send("pointerup", 112);
+    expect(s.el.style.getPropertyValue("--mtp-progress")).toBe("0%");
+    expect(s.onPreview).not.toHaveBeenCalled();
+    expect(s.onCommit).not.toHaveBeenCalled();
+    s.destroy();
+  });
+
+  it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])("restores the native value on %s", cancel => {
     const s = setup(codex, "medium");
     const p = pointerSurface(s.el);
     p.send("pointerdown", 60);
@@ -95,16 +152,18 @@ describe("tier slider", () => {
     p.send("pointerup", 220, 2);
     expect(s.onCommit).not.toHaveBeenCalled();
     expect(s.el.dataset.dragging).toBe("true");
-    p.send(cancel, 220);
+    if (cancel === "Escape") key(p.track, cancel);
+    else p.send(cancel, 220);
     p.send("pointerup", 220);
     p.click(220);
     expect(s.onCommit).not.toHaveBeenCalled();
     expect(s.el.dataset.dragging).toBeUndefined();
     expect(p.track.getAttribute("aria-valuenow")).toBe("1");
+    expect(s.el.style.getPropertyValue("--mtp-progress")).toBe("20%");
     expect(s.onPreview.mock.calls).toEqual([["ultra"], ["medium"]]);
   });
 
-  it("commits independent track and label clicks immediately, skipping the native current tier", () => {
+  it("commits track clicks immediately, skipping the native current tier", () => {
     const s = setup(codex, "high");
     s.onCommit.mockImplementation((id: string) => s.update(tiers(codex, id)));
     const p = pointerSurface(s.el);
@@ -112,9 +171,8 @@ describe("tier slider", () => {
     p.send("pointerup", 60);
     p.click(60);
     p.click(-20);
-    const ticks = s.el.querySelectorAll<HTMLButtonElement>(".mtp-tick");
-    ticks[0]!.click();
-    ticks[5]!.click();
+    p.click(20);
+    p.click(220);
     expect(s.onCommit.mock.calls).toEqual([["medium"], ["low"], ["ultra"]]);
   });
 
@@ -158,6 +216,43 @@ describe("tier slider", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([["ultra", "Ultra"], ["low", "Low"]])("holds the request through an old busy snapshot, then displays native result %s", (id, label) => {
+    vi.useFakeTimers();
+    const s = setup();
+    const p = pointerSurface(s.el);
+    p.click(220);
+    s.update(tiers(codex, "low"), true);
+    expect(s.el.dataset.pending).toBe("true");
+    expect(p.track.getAttribute("aria-disabled")).toBe("true");
+    expect(s.el.style.getPropertyValue("--mtp-progress")).toBe("100%");
+    s.update(tiers(codex, id), false);
+    expect(s.el.dataset.pending).toBe("false");
+    expect(s.el.querySelector(".mtp-tier-badge")?.textContent).toBe(label);
+    expect(p.track.getAttribute("aria-disabled")).toBe("false");
+    expect(vi.getTimerCount()).toBe(0);
+    s.destroy();
+  });
+
+  it("expires the request on its original deadline even when the host is still busy", () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const p = pointerSurface(s.el);
+    p.click(220);
+    vi.advanceTimersByTime(2000);
+    s.update(tiers(), true);
+    vi.advanceTimersByTime(499);
+    s.update(tiers(), true);
+    expect(s.el.dataset.pending).toBe("true");
+    vi.advanceTimersByTime(1);
+    expect(s.el.dataset.pending).toBe("false");
+    expect(s.el.style.getPropertyValue("--mtp-progress")).toBe("0%");
+    expect(p.track.getAttribute("aria-disabled")).toBe("true");
+    s.update(tiers(), false);
+    expect(p.track.getAttribute("aria-disabled")).toBe("false");
+    expect(vi.getTimerCount()).toBe(0);
+    s.destroy();
+  });
+
   it("waits up to 2.5 seconds and cancels the pending timer on destroy", () => {
     vi.useFakeTimers();
     const s = setup();
@@ -184,7 +279,6 @@ describe("tier slider", () => {
     p.send("pointerup", 220);
     p.click(220);
     expect(s.onCommit).not.toHaveBeenCalled();
-    expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(3);
     expect(p.track.getAttribute("aria-valuemax")).toBe("2");
     expect(p.track.getAttribute("aria-valuenow")).toBe("1");
   });
@@ -201,13 +295,12 @@ describe("tier slider", () => {
     p.send("pointerdown", 220);
     p.send("pointerup", 220);
     p.click(220);
-    s.el.querySelector<HTMLButtonElement>(".mtp-tick")!.click();
     s.el.querySelector<HTMLButtonElement>(".mtp-auto")!.click();
     key(p.track, "End");
     key(p.track, "Enter");
     expect(s.onCommit).not.toHaveBeenCalled();
     s.update(tiers(ids), false);
-    s.el.querySelector<HTMLButtonElement>(".mtp-tick")!.click();
+    p.click(20);
     expect(s.onCommit.mock.calls).toEqual([["low"]]);
   });
 
@@ -218,9 +311,9 @@ describe("tier slider", () => {
     expect(s.el.dataset.neutral).toBe("true");
     expect(trackIn(s.el).hasAttribute("aria-valuenow")).toBe(false);
     expect(trackIn(s.el).getAttribute("aria-valuetext")).toContain("自动");
-    expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(6);
+    expect(trackIn(s.el).getAttribute("aria-valuemax")).toBe("5");
     expect(s.el.querySelector(".mtp-auto")?.getAttribute("aria-pressed")).toBe("true");
-    s.el.querySelectorAll<HTMLButtonElement>(".mtp-tick")[5]!.click();
+    pointerSurface(s.el).click(220);
     expect(s.el.dataset.extreme).toBe("true");
     s.el.querySelector<HTMLButtonElement>(".mtp-auto")!.click();
     expect(s.el.dataset.neutral).toBe("true");
@@ -258,60 +351,35 @@ describe("tier slider", () => {
     const ids = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "research"];
     const s = setup(ids, "research");
     const track = trackIn(s.el);
-    expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(8);
     expect(track.getAttribute("aria-valuemax")).toBe("7");
-    expect(track.getAttribute("aria-valuetext")).toBe("research：该模型的最高档位，耗时与额度消耗更高。");
+    expect(track.getAttribute("aria-valuetext")).toBe("research");
     expect(s.el.dataset.extreme).toBe("false");
     s.update(tiers(["low", "medium", "high"], "medium"));
     expect(track.getAttribute("aria-valuemax")).toBe("2");
-    expect(s.el.querySelectorAll(".mtp-tick")).toHaveLength(3);
     s.update(tiers([]));
     expect(s.el.hidden).toBe(true);
     expect(trackIn(s.el)).toBeNull();
     expect(s.onCommit).not.toHaveBeenCalled();
   });
 
-  it("staggers only on a text collision, including after a same-width native remount", () => {
-    let measure = () => {};
-    const disconnect = vi.fn();
-    vi.stubGlobal("ResizeObserver", class {
-      constructor(callback: () => void) { measure = callback; }
-      observe() {}
-      disconnect = disconnect;
-    });
-    let gap = 42;
-    const createRange = document.createRange.bind(document);
-    const rects = vi.spyOn(document, "createRange").mockImplementation(() => {
-      const range = createRange();
-      range.getBoundingClientRect = () => {
-        const tick = range.commonAncestorContainer as HTMLElement;
-        const width = tick.textContent === "Ultracode" ? 60 : 16;
-        return new DOMRect(Number(tick.dataset.index) * gap - width / 2, 0, width, 16);
-      };
-      return range;
-    });
-    const s = setup(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
-    try {
-      const ticks = s.el.querySelector<HTMLElement>(".mtp-ticks")!;
-      Object.defineProperty(ticks, "clientWidth", { get: () => gap * 6 });
-      measure();
-      expect(ticks.dataset.staggered).toBe("false");
-      gap = 36;
-      s.el.remove();
-      s.update(tiers(["off", "low", "medium", "high", "xhigh", "max", "ultracode"]));
-      document.body.append(s.el);
-      // Same-width reattachment need not produce another ResizeObserver entry.
-      s.layout();
-      expect(ticks.dataset.staggered).toBe("true");
-      gap = 55;
-      measure();
-      expect(ticks.dataset.staggered).toBe("false");
-    } finally {
-      s.destroy();
-      rects.mockRestore();
-      vi.unstubAllGlobals();
-    }
-    expect(disconnect).toHaveBeenCalledOnce();
+  it.each([
+    ["DeepSeek", ["off", "low", "high", "max"], "Max"],
+    ["Claude", ["off", "minimal", "low", "medium", "high", "xhigh", "ultracode"], "Ultracode"],
+  ] as const)("previews the %s tier in the header without a label row, then restores it on cancellation", (_name, ids, highest) => {
+    const s = setup([...ids], "low");
+    const p = pointerSurface(s.el);
+    const badge = s.el.querySelector(".mtp-header .mtp-tier-badge")!;
+    expect(s.el.querySelector(".mtp-ticks, .mtp-tick")).toBeNull();
+    expect(badge.textContent).toBe("Low");
+    p.send("pointerdown", 220);
+    expect(badge.textContent).toBe(highest);
+    expect(p.track.getAttribute("aria-valuenow")).toBe(String(ids.length - 1));
+    p.send("pointermove", 20);
+    expect(badge.textContent).toBe("Off");
+    p.send("pointercancel", 20);
+    expect(badge.textContent).toBe("Low");
+    expect(s.onCommit).not.toHaveBeenCalled();
+    s.destroy();
   });
 
   it("leaves Escape to the host and tears down listeners, pending commits and mounted nodes", () => {

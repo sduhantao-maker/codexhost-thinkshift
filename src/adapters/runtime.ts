@@ -2,6 +2,7 @@ import { createTierSlider } from "../core/slider";
 import { createTriggerBadge } from "../core/trigger-badge";
 import { ownSelector, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
 import { createPickerObserver, type Surface } from "./mutations";
+import { keepWebTierFocus } from "./web-tier-focus";
 
 type Position = "prepend" | "append";
 interface HostApi {
@@ -48,6 +49,83 @@ function attach(host: HostDom, mounted: Mounted | undefined, child: HTMLElement,
   return host.mount(child, parent, position);
 }
 
+function waitForInitialPlacement(portal: HTMLElement, trigger: HTMLButtonElement, api: HostApi) {
+  // ModelSelect places the card 8px above its trigger, with a 12px viewport inset.
+  // Check its committed geometry; dispatching its scroll listener only schedules the React update.
+  function placed() {
+    const anchor = trigger.getBoundingClientRect();
+    const height = portal.offsetHeight;
+    return !height || !anchor.height ||
+      Math.abs(portal.getBoundingClientRect().top - Math.max(12, anchor.top - 8 - height)) <= 1;
+  }
+  if (placed()) return;
+  const nodes: HTMLElement[] = [portal];
+  const anchors = new Set(Array.from(portal.querySelectorAll<HTMLElement>(":scope > [data-menu-material]"),
+    surface => surface.style.getPropertyValue("--dsh-menu-anchor")).filter(Boolean));
+  if (anchors.size) {
+    for (const el of document.body.querySelectorAll<HTMLElement>(":scope > [data-menu-backing]")) {
+      if (anchors.has(el.style.getPropertyValue("--dsh-menu-anchor"))) nodes.push(el);
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const observer = new MutationObserver(() => {
+    if (!portal.isConnected || placed()) reveal();
+  });
+  function reveal() {
+    observer.disconnect();
+    clearTimeout(timer);
+    for (const node of nodes.splice(0)) if (!api.signal.aborted) api.dom.unmark(node, "placing");
+  }
+  try {
+    for (const node of nodes) api.dom.mark(node, "placing");
+    observer.observe(portal, { attributes: true, attributeFilter: ["style"] });
+    // An incompatible host must never leave its menu invisible.
+    timer = setTimeout(reveal, 250);
+  } catch (error) { reveal(); throw error; }
+  return reveal;
+}
+
+function trackWebMenuSize(portal: HTMLElement, trigger: HTMLButtonElement, api: HostApi) {
+  let width = -1, height = -1;
+  let frame: number | undefined;
+  let disposed = false;
+  function dispose(restore = false) {
+    if (disposed) return;
+    disposed = true;
+    observer?.disconnect();
+    reveal?.();
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    // The host can reclaim native marks immediately after aborting the extension.
+    if (restore && current()) queueMicrotask(() => { if (current()) place(false); });
+  }
+  function current() {
+    return trigger.isConnected && portal.parentElement === document.body && trigger.getAttribute("aria-expanded") === "true" &&
+      trigger.getAttribute("aria-controls") === portal.id;
+  }
+  function place(force: boolean) {
+    const w = portal.offsetWidth, h = portal.offsetHeight;
+    if (!w || !h || (!force && w === width && h === height)) return;
+    width = w; height = h;
+    // ModelSelect's capturing scroll listener remeasures the anchor, viewport and submenu side.
+    portal.dispatchEvent(new Event("scroll"));
+  }
+  function refresh(force = false) {
+    if (disposed) return;
+    if (current()) place(force); else dispose();
+  }
+  const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
+    if (disposed) return;
+    if (!current()) { dispose(); return; }
+    if (frame !== undefined || (portal.offsetWidth === width && portal.offsetHeight === height)) return;
+    frame = requestAnimationFrame(() => { frame = undefined; refresh(); });
+  });
+  observer?.observe(portal, { box: "border-box" });
+  const reveal = waitForInitialPlacement(portal, trigger, api);
+  refresh();
+  return { portal, get disposed() { return disposed; }, refresh, dispose };
+}
+
 function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: string) => void) {
   let current = initial;
   const chip = createTriggerBadge(initial.tiers);
@@ -59,9 +137,14 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
   let badge: Mounted | undefined;
   let panel: Mounted | undefined;
   let slider: ReturnType<typeof createTierSlider> | undefined;
+  let menuSize: ReturnType<typeof trackWebMenuSize> | undefined;
+  let releaseFocus: (() => void) | undefined;
   const marks: [Element, Marker][] = [];
 
   function update(next: PickerSnapshot, nativeDelivery: boolean) {
+    if (next.modelKey !== current.modelKey || next.webPortal !== current.webPortal) {
+      releaseFocus?.(); releaseFocus = undefined;
+    }
     const active = document.activeElement;
     const restoreFocus = !!active && next.marks.some(([el, name]) => name === "hidden" && el.contains(active));
     if (next.modelKey !== current.modelKey || language !== document.documentElement.lang) {
@@ -71,10 +154,10 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
     current = next;
     bars = attach(host, bars, chip.signal, next.chipParent, "prepend");
     badge = attach(host, badge, chip.badge, next.chipParent, "append");
-    chip.update(next.tiers);
     let layout = false;
     if (next.sliderParent) {
-      if (!slider) slider = createTierSlider({ model: next.tiers, disabled: next.busy, onCommit: select });
+      if (!slider) slider = createTierSlider({ model: next.tiers, disabled: next.busy, onCommit: select,
+        onPreview: id => chip.update(current.tiers, id) });
       else if (nativeDelivery) slider.update(next.tiers, next.busy);
       layout = slot.firstChild !== slider.el || !panel || panel.root.parentElement !== next.sliderParent ||
         (panel.root !== slot && slot.parentElement !== panel.root);
@@ -84,16 +167,27 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
       panel?.dispose(); panel = undefined;
       slider?.destroy(); slider = undefined;
     }
+    chip.update(next.tiers, slider?.previewId);
+    let marksChanged = false;
     for (let i = marks.length - 1; i >= 0; i--) {
       const [el, name] = marks[i]!;
       if (next.marks.some(([target, key]) => target === el && key === name)) continue;
       host.api.dom.unmark(el, name); marks.splice(i, 1);
+      marksChanged = true;
     }
     for (const [el, name] of next.marks) {
       if (marks.some(([target, key]) => target === el && key === name)) continue;
       host.api.dom.mark(el, name); marks.push([el, name]);
+      marksChanged = true;
     }
-    if (layout) slider?.layout();
+    if (layout) slider?.invalidateRailBounds();
+    if (next.webPortal !== menuSize?.portal || (next.webPortal && menuSize?.disposed)) {
+      menuSize?.dispose();
+      menuSize = next.webPortal ? trackWebMenuSize(next.webPortal, next.trigger, host.api) : undefined;
+    } else if (layout || marksChanged) {
+      // React may just have measured freshly rebuilt native rows before our marks were restored.
+      menuSize?.refresh(true);
+    }
     if (restoreFocus) focusSlider();
   }
 
@@ -106,7 +200,14 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
 
   return {
     update, focusSlider, get current() { return current; },
+    holdTierFocus(portal: HTMLElement) {
+      releaseFocus?.();
+      releaseFocus = keepWebTierFocus(current.trigger, portal, focusSlider,
+        node => host.mount(node, document.body, "append").dispose, host.api.signal);
+    },
     dispose() {
+      releaseFocus?.();
+      menuSize?.dispose(true);
       panel?.dispose(); slider?.destroy(); bars?.dispose(); badge?.dispose(); chip.destroy();
       if (!host.api.signal.aborted) for (const [el, name] of marks) host.api.dom.unmark(el, name);
       marks.length = 0;
@@ -142,11 +243,14 @@ export function startPicker(surface: Surface, probe: PickerProbe, host: HostDom)
   }
   function select(trigger: HTMLButtonElement, id: string) {
     if (stopped || !trigger.isConnected) return;
-    const previous = views.get(trigger)?.current;
+    const view = views.get(trigger);
+    const previous = view?.current;
     const next = scan().find(s => s.trigger === trigger);
     if (!previous || !next?.sliderParent || next.modelKey !== previous.modelKey || next.sliderParent !== previous.sliderParent ||
         next.busy || next.tiers.currentId === id) return;
-    if (next.tiers.autoOption?.id === id || next.tiers.stops.some(tier => tier.id === id)) next.selectTier(id);
+    if (next.tiers.autoOption?.id !== id && !next.tiers.stops.some(tier => tier.id === id)) return;
+    const submitted = next.selectTier(id);
+    if (submitted && next.webPortal) view?.holdTierFocus(next.webPortal);
   }
   function sync(records: readonly MutationRecord[]) {
     const snapshots = scan(records);
@@ -163,15 +267,19 @@ export function startPicker(surface: Surface, probe: PickerProbe, host: HostDom)
     }
   }
   let unsubscribe: (() => void) | undefined;
-  function schedule(records: MutationRecord[]) {
+  function schedule(records: MutationRecord[], beforePaint = false) {
     for (const record of records) pending.push(record);
-    if (stopped || frame !== undefined) return;
-    frame = requestAnimationFrame(() => {
+    if (stopped) return;
+    function flush() {
       frame = undefined;
       const records = pending;
       pending = [];
       if (!stopped) sync(records);
-    });
+    }
+    if (beforePaint) {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      flush();
+    } else if (frame === undefined) frame = requestAnimationFrame(flush);
   }
   function keyboard(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey ||

@@ -1,4 +1,25 @@
-import { signalBars, type TierModel } from "./tiers";
+import { isExtremeId, signalBars, type TierModel } from "./tiers";
+import { badgeLabel } from "./i18n";
+
+export function applyTierTone(el: HTMLElement, model: TierModel, id: string | undefined, index: number) {
+  let tone = "unknown";
+  let level = 0;
+  const extreme = model.triggerLabel ? model.extreme : index >= 0 && id !== undefined && isExtremeId(id);
+  if (model.triggerLabel) {
+    tone = extreme ? "tier" : "unranked";
+    level = extreme ? 1 : 0;
+  } else if (model.autoOption && id === model.autoOption.id) tone = "auto";
+  else if (index >= 0) {
+    if (id === "off" || id === "none") tone = "off";
+    else {
+      tone = "tier";
+      level = model.stops.length === 1 ? 0.5 : index / (model.stops.length - 1);
+    }
+  }
+  if (el.dataset.extreme !== String(extreme)) el.dataset.extreme = String(extreme);
+  if (el.dataset.tone !== tone) el.dataset.tone = tone;
+  if (el.style.getPropertyValue("--mtp-tier-level") !== String(level)) el.style.setProperty("--mtp-tier-level", String(level));
+}
 
 export function createTriggerBadge(initial: TierModel) {
   const signal = document.createElement("span");
@@ -11,21 +32,23 @@ export function createTriggerBadge(initial: TierModel) {
   badge.className = "mtp-trigger-badge";
   let renderedBars = -1;
 
-  function update(model: TierModel) {
-    const count = signalBars(model);
+  function update(model: TierModel, previewId = model.currentId) {
+    const index = previewId === model.currentId ? model.currentIndex : model.stops.findIndex(option => option.id === previewId);
+    applyTierTone(signal, model, previewId, index);
+    applyTierTone(badge, model, model.currentId, model.currentIndex);
+    const count = signalBars(model, index);
+    const hideSignal = count === 0 && !model.triggerLabel;
+    if (signal.hidden !== hideSignal) signal.hidden = hideSignal;
     if (count !== renderedBars) {
-      signal.hidden = count === 0;
       bars.forEach((bar, i) => { bar.dataset.lit = String(i < count); });
       renderedBars = count;
     }
-    const extreme = String(model.extreme);
-    if (badge.dataset.extreme !== extreme) {
-      signal.dataset.extreme = badge.dataset.extreme = extreme;
-    }
-    const id = model.currentId?.toLowerCase() ?? "";
-    const hidden = !id || (model.stops.length === 0 && !model.autoOption);
+    const confirmed = model.stops[model.currentIndex] ?? (model.autoOption?.id === model.currentId ? model.autoOption : undefined);
+    const caption = badgeLabel(model.currentId, confirmed, model.triggerLabel);
+    const hidden = !model.triggerLabel && (!caption || (model.stops.length === 0 && !model.autoOption));
     if (badge.hidden !== hidden) badge.hidden = hidden;
-    const label = hidden ? "" : model.extreme ? id : `· ${id}`;
+    const pill = badge.dataset.tone === "tier" || badge.dataset.tone === "auto";
+    const label = hidden ? "" : model.triggerLabel || pill ? caption : `· ${caption}`;
     if (badge.textContent !== label) badge.textContent = label;
   }
 

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-only
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 import { build } from "esbuild";
 import { parseHostExtensionManifest } from "../contracts/shared-contracts.ts";
+import { withWaveMotion } from "../src/core/liquid.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const parsed = parseHostExtensionManifest(JSON.parse(await readFile(path.join(root, "manifest.json"), "utf8")));
@@ -28,9 +29,8 @@ for (const [file, source, format] of entries) {
     legalComments: "inline",
   });
 }
-for (const css of [desktop.style, web.style]) {
-  await copyFile(path.join(root, "src/core/styles.css"), path.join(root, css));
-}
+const css = withWaveMotion(await readFile(path.join(root, "src/core/styles.css"), "utf8"));
+for (const file of [desktop.style, web.style]) await writeFile(path.join(root, file), css);
 
 const resources = [
   ["manifest.json", 128],

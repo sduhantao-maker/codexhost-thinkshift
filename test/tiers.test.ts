@@ -45,21 +45,17 @@ describe('native tier options', () => {
   });
 });
 
-it('localizes known labels, preserves unknown labels, and describes their position', () => {
+it('localizes known values and preserves the provider’s wording for labels with unknown semantics', () => {
   const known = options(['none', 'off', 'minimal', ...gpt, 'ultracode', 'enabled', 'auto', 'default', 'provider-default']);
   for (const option of known) {
     expect(shortLabel(option, 'en')).not.toBe(option.nativeLabel);
-    expect(description(option, 0, 1, 'en')).not.toBe(description(option, 0, 1, 'zh-CN'));
+    expect(description(option, 'en')).not.toBe(description(option, 'zh-CN'));
   }
   const custom = { id: 'constructor', nativeLabel: 'Provider mode' };
   expect(shortLabel(custom, 'en')).toBe('Provider mode');
   expect(shortLabel({ id: 'enabled', nativeLabel: 'Enabled' }, 'zh-CN')).toBe('开');
-  expect([0, 1, 2].map(i => description(custom, i, 3, 'zh-CN'))).toEqual([
-    '较轻的思考，响应更快。', '介于前后两档之间的思考深度。', '该模型的最高档位，耗时与额度消耗更高。',
-  ]);
-  expect([0, 1, 2].map(i => description(custom, i, 3, 'en'))).toEqual([
-    'Lighter thinking for faster replies.', 'Thinking depth between the neighboring levels.', 'This model’s highest effort costs more time and usage.',
-  ]);
+  expect(description(custom, 'zh-CN')).toBe('');
+  expect(description(custom, 'en')).toBe('');
 });
 
 it('uses the document language first and otherwise the browser language', () => {

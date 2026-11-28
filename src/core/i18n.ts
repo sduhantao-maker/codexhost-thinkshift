@@ -27,11 +27,11 @@ export function shortLabel(option: TierOption, locale: Locale): string {
   return lookup(option.id)?.[locale === 'zh-CN' ? 0 : 1] ?? option.nativeLabel;
 }
 
-export function description(option: TierOption, index: number, count: number, locale: Locale): string {
-  const zh = locale === 'zh-CN';
-  const known = lookup(option.id);
-  if (known) return known[zh ? 2 : 3];
-  if (index === 0) return zh ? '较轻的思考，响应更快。' : 'Lighter thinking for faster replies.';
-  if (index === count - 1) return zh ? '该模型的最高档位，耗时与额度消耗更高。' : 'This model’s highest effort costs more time and usage.';
-  return zh ? '介于前后两档之间的思考深度。' : 'Thinking depth between the neighboring levels.';
+export function badgeLabel(id: string | undefined, option?: TierOption, hostCaption?: string): string {
+  const caption = hostCaption ?? (option && !lookup(option.id) ? option.nativeLabel : id?.toLowerCase() ?? '');
+  return caption.charAt(0).toUpperCase() + caption.slice(1);
+}
+
+export function description(option: TierOption, locale: Locale): string {
+  return lookup(option.id)?.[locale === 'zh-CN' ? 2 : 3] ?? '';
 }

@@ -6,7 +6,6 @@ body { margin: 0; background: light-dark(#e8e7e8, #222224); font: 500 14px/1.35 
 .fixture [hidden] { display: none !important; }
 .fixture svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .fixture [data-mtp-card] { width: min(302px, 100%); }
-.fixture [data-mtp-card]:has(.mtp-tick:nth-child(7)) { width: 100%; }
 .fixture [data-mtp-search] input { color: inherit; background: transparent; border: 0; min-width: 0; width: 100%; outline: none; }
 .fixture [data-mtp-row] { font-family: inherit; width: 100%; border: none; color: var(--mtp-fg); background: transparent; cursor: pointer; }
 .fixture [data-mtp-row][aria-checked="true"] { background: var(--mtp-selected); }

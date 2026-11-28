@@ -1,12 +1,15 @@
 export interface TierOption {
   id: string;
   nativeLabel: string;
+  disabled?: boolean;
 }
 
 export interface TierModel {
   stops: TierOption[];
   autoOption?: TierOption;
   currentId?: string;
+  /** Host caption available before its menu has supplied the ordered stops. */
+  triggerLabel?: string;
   currentIndex: number;
   extreme: boolean;
 }
@@ -29,9 +32,12 @@ export function normalizeTiers(options: readonly TierOption[], currentId?: strin
   };
 }
 
-export function signalBars(model: TierModel): number {
-  if (model.stops.length === 0) return 0;
-  if (model.extreme) return 4;
-  if (model.currentIndex < 0 || model.stops.length === 1) return 1;
-  return 1 + Math.round(model.currentIndex / (model.stops.length - 1) * 3);
+export function signalBars(model: TierModel, index = model.currentIndex): number {
+  if (model.triggerLabel && model.extreme) return 4;
+  if (model.stops.length === 0) return model.autoOption ? 1 : 0;
+  const id = model.stops[index]?.id;
+  if (!id || id === 'off' || id === 'none') return 1;
+  if (isExtremeId(id)) return 4;
+  if (model.stops.length === 1) return 1;
+  return 1 + Math.round(index / (model.stops.length - 1) * 3);
 }

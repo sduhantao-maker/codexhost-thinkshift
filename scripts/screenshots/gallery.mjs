@@ -44,7 +44,7 @@ export async function writeGallery(scenes, out) {
   }
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>模型档位选择 · 截图验收</title>
+<title>思考换挡 · 截图验收</title>
 <style>
 :root { color-scheme: light dark; font: 15px/1.5 Inter, system-ui, sans-serif; }
 body { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
@@ -57,7 +57,7 @@ figure { margin: 0; }
 img { display: block; width: 100%; height: auto; }
 figcaption { margin-top: 6px; font-size: .85rem; overflow-wrap: anywhere; }
 </style></head><body>
-<h1>模型档位选择</h1><a href="picker.html#zh-CN/gpt-low">打开交互演示</a>
+<h1>思考换挡</h1><a href="picker.html#zh-CN/gpt-low">打开交互演示</a>
 ${comparisons.length ? '<section><h2>参考帧对照</h2>' + comparisons.join("\n") + '</section>' : ""}
 <section><h2>中英文截图</h2>${rows.join("\n")}</section></body></html>`;
   await writeFile(path.join(out, "index.html"), html);

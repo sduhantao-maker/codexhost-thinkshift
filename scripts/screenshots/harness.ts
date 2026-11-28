@@ -14,11 +14,13 @@ const models = {
   claude: { label: 'Claude · Atlas', ids: ['off', 'auto', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] },
   single: { label: 'Pi · Direct', ids: ['off'] },
   empty: { label: 'Gemini · Base', ids: [] },
+  team: { label: 'Claude Team', ids: ['Off', 'Minimal', 'Low', 'Medium', 'High', 'Extra High', 'Max'] },
 };
 type Key = keyof typeof models;
 interface Scene { key: Key; id?: string; light?: boolean; chipOnly?: boolean }
 const cases = new Map<string, Scene>();
 for (const id of models.gpt.ids) cases.set(`gpt-${id}`, { key: 'gpt', id });
+cases.set('gpt-max-light', { key: 'gpt', id: 'max', light: true });
 cases.set('gpt-ultra-light', { key: 'gpt', id: 'ultra', light: true });
 cases.set('gemini-3', { key: 'gemini', id: 'medium' });
 cases.set('deepseek-4', { key: 'deepseek', id: 'high' });
@@ -26,11 +28,13 @@ cases.set('opus-4-6', { key: 'opus', id: 'max' });
 cases.set('haiku-4-5', { key: 'haiku', id: 'auto' });
 cases.set('pi-7', { key: 'pi', id: 'xhigh' });
 cases.set('claude-8', { key: 'claude', id: 'ultracode' });
+cases.set('team-7', { key: 'team', id: 'Max' });
 cases.set('single', { key: 'single', id: 'off' });
 cases.set('empty', { key: 'empty' });
 for (const id of ['low', 'high', 'ultra', 'auto']) {
   cases.set(`chip-${id}`, { key: id === 'auto' ? 'claude' : 'gpt', id, chipOnly: true });
 }
+cases.set('chip-xhigh-light', { key: 'gpt', id: 'xhigh', light: true, chipOnly: true });
 const locales: Locale[] = ['zh-CN', 'en'];
 const scenes = locales.flatMap(locale => Array.from(cases.keys(), key => `${locale}/${key}`));
 let dispose: (() => void) | undefined;
@@ -81,10 +85,11 @@ function render(scene: string) {
   function state(id: string | undefined) {
     return normalizeTiers(models[key].ids.map(id => ({ id, nativeLabel: id })), id);
   }
-  const badge = createTriggerBadge(state(setup.id));
+  let confirmed = state(setup.id);
+  const badge = createTriggerBadge(confirmed);
   chip.append(badge.signal, name, badge.badge, glyph('down'));
-  const slider = createTierSlider({ locale: lang, model: state(setup.id), onCommit(id) {
-    const next = state(id); slider.update(next); badge.update(next);
+  const slider = createTierSlider({ locale: lang, model: confirmed, onPreview: id => badge.update(confirmed, id), onCommit(id) {
+    confirmed = state(id); slider.update(confirmed); badge.update(confirmed);
   } });
   const empty = node('p', zh ? '当前模型未提供推理等级' : 'This model has no reasoning levels.');
   empty.className = 'native-empty'; effort.append(slider.el, empty);
@@ -103,9 +108,9 @@ function render(scene: string) {
     group.hidden = !rows.childElementCount;
   }
   function select(id?: string) {
-    const next = state(id); slider.update(next); badge.update(next);
+    confirmed = state(id); slider.update(confirmed); badge.update(confirmed);
     name.textContent = selectedName.textContent = models[key].label;
-    empty.hidden = !!next.stops.length || !!next.autoOption; showRows();
+    empty.hidden = !!confirmed.stops.length || !!confirmed.autoOption; showRows();
   }
   input.oninput = showRows; chip.onclick = () => showMenu(Boolean(menu.hidden));
   select(setup.id); showMenu(!setup.chipOnly);

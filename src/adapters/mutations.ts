@@ -1,9 +1,9 @@
-import { editorSelector as editor, ownSelector } from "./types";
+import { editorSelector as editor, isSessionRow, isWebModelButton, ownSelector, sessionRows } from "./types";
 
 export type Surface = "A" | "B" | "C";
 type Scope = "picker" | "trigger" | "identity" | "card";
 type Roots = Map<Element, Scope>;
-type Deliver = (records: MutationRecord[]) => void;
+type Deliver = (records: MutationRecord[], beforePaint?: boolean) => void;
 
 const aControl = "[data-codexhost-model-control], [data-codexhost-agent-control]";
 const bTrigger = 'button[data-composer-navigation-target="reasoning"]';
@@ -12,18 +12,18 @@ const modelPortal = '[id$="-menu"]';
 const discovery = {
   A: aControl + ', [id$="-model-menu"], [id$="-model-submenu"]',
   B: bTrigger,
-  C: cCard + ', ' + modelPortal + ', [data-harness-id], [data-row-key^="session:"]',
+  C: cCard + ', ' + modelPortal + ', [data-harness-id], [data-row-key^="session:"], [data-row-key^="recent:"], [data-row-key^="linked:"]',
 };
 const cToggle = 'button[aria-haspopup="menu"]';
 const modelLabel = /^(?:Select model(?:$|, current )|选择模型(?:$|，当前 ))/;
 const harnessLabel = /^(?:Select Harness(?:$|, current )|选择 Harness(?:$|，当前 ))/;
 const cardAttrs = ["aria-haspopup", "aria-label"];
-const identityAttrs = ["data-harness-id", "data-row-key", "data-conversation-session", "role"];
+const identityAttrs = ["data-harness-id", "data-row-key", "data-conversation-session", "data-sidebar-group", "role"];
 const triggerAttrs = ["aria-expanded", "aria-controls"];
 const anchorAttrs: Record<Surface, string[]> = {
   A: ["data-codexhost-model-control", "data-codexhost-agent-control", "id", "lang"],
   B: ["data-composer-navigation-target", "data-codex-composer-root"],
-  C: ["data-composer-card", "data-conversation-session", "data-harness-id", "data-row-key", "id", "lang"],
+  C: ["data-composer-card", "data-conversation-session", "data-harness-id", "data-row-key", "data-sidebar-group", "id", "lang"],
 };
 const pickerAttrs = [...triggerAttrs, "aria-checked", "aria-busy", "aria-disabled", "aria-label", "aria-haspopup",
   "hidden", "disabled", "role", "title", "id", "style", "popover", "data-state", "data-agent", "src",
@@ -60,8 +60,9 @@ function collect(surface: Surface): Roots {
         if (trigger.closest(editor)) continue;
         const label = trigger.getAttribute("aria-label") ?? "";
         if (harnessLabel.test(label)) { add(trigger, "picker"); continue; }
-        if (!modelLabel.test(label)) continue;
+        if (!isWebModelButton(trigger)) continue;
         add(trigger, "picker");
+        add(trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]') ?? null, "picker");
         const portal = document.getElementById(trigger.getAttribute("aria-controls") ?? "");
         if (portal?.parentElement === document.body) add(portal, "picker");
       }
@@ -69,8 +70,9 @@ function collect(surface: Surface): Roots {
       add(session, "identity");
       const id = session?.getAttribute("data-conversation-session");
       if (!id) continue;
-      for (const row of document.querySelectorAll('[data-row-key="' + CSS.escape("session:" + id) + '"]')) {
+      for (const row of sessionRows(id)) {
         add(row, "identity");
+        if (row.getAttribute("data-row-key")!.startsWith("linked:")) add(row.closest("[data-sidebar-group]"), "identity");
         for (const icon of row.querySelectorAll("[data-harness-id]")) add(icon, "identity");
       }
     }
@@ -100,17 +102,17 @@ function mayChangeRoots(s: Surface, roots: Roots, r: MutationRecord, el: Element
   if ((attr === "aria-controls" || cardAttrs.includes(attr)) && el.matches("button") && el.closest(cCard)) {
     const label = el.getAttribute("aria-label") ?? "";
     const old = attr === "aria-label" ? r.oldValue ?? "" : "";
-    return modelLabel.test(label) || harnessLabel.test(label) || modelLabel.test(old) || harnessLabel.test(old);
+    return roots.has(el) || isWebModelButton(el) || harnessLabel.test(label) || modelLabel.test(old) || harnessLabel.test(old);
   }
   if (attr === "data-harness-id" || attr === "data-row-key") {
     const row = el.closest("[data-row-key]");
     if (roots.has(el) || (row && roots.has(row))) return true;
     if (attr !== "data-row-key") return false;
-    const key = el.getAttribute(attr);
     for (const [node, scope] of roots) if (scope === "identity" && node.hasAttribute("data-conversation-session") &&
-      key === "session:" + node.getAttribute("data-conversation-session")) return true;
+      isSessionRow(el, node.getAttribute("data-conversation-session")!)) return true;
     return false;
   }
+  if (attr === "data-sidebar-group") return roots.has(el) || !!el.querySelector('[data-row-key^="linked:"]');
   return attr === "data-composer-card" || (attr === "data-conversation-session" && (roots.has(el) || !!el.querySelector(cCard))) ||
     (attr === "id" && (el.id.endsWith("-menu") || r.oldValue?.endsWith("-menu")));
 }
@@ -154,17 +156,23 @@ export function createPickerObserver() {
         if (inScope(sub.roots, r, el) || (sub.surface !== "B" && r.target === document.documentElement && r.attributeName === "lang")) selected.push(r);
         if (!refresh && !el.closest(ownSelector) && mayChangeRoots(sub.surface, sub.roots, r, el)) refresh = true;
       }
+      const ready = sub.surface === "C" && selected.some(r => r.attributeName === "aria-busy" &&
+        r.oldValue === "true" && r.target instanceof Element && r.target.parentElement === document.body &&
+        r.target.matches(modelPortal) && r.target.getAttribute("aria-busy") === "false");
       if (refresh) {
         const next = collect(sub.surface);
         if (next.size !== sub.roots.size || [...next].some(([el, kind]) => sub.roots.get(el) !== kind)) {
+          // The first Web portal can arrive with no previously observed trigger records.
+          const opening = sub.surface === "C" && [...next].some(([el, kind]) =>
+            kind === "picker" && el.parentElement === document.body && el.matches(modelPortal) && !sub.roots.has(el));
           sub.roots = next;
           rebind = true;
           // A new anchor (or its removal) alone is enough to reconcile.
-          sub.deliver(selected);
+          sub.deliver(selected, opening || ready);
           continue;
         }
       }
-      if (selected.length) sub.deliver(selected);
+      if (selected.length) sub.deliver(selected, ready);
     }
     if (rebind) bind();
   }

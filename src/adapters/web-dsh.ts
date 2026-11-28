@@ -1,15 +1,11 @@
 import { isAutoId, normalizeTiers, type TierOption } from "../core/tiers";
-import { editorSelector, nativeChildren, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
+import {
+  catalogScope, catalogSource, closedTiers, createCatalogMemory, harnessCaption, sameLabels,
+  type CatalogStore, type VerifiedCatalog,
+} from "./web-catalog";
+import { editorSelector, isWebModelButton, nativeChildren, sessionRows, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
 
 type Marks = [Element, Marker][];
-interface VerifiedCatalog {
-  source: string;
-  portal?: Element;
-  models?: string;
-  ambiguous: Set<string>;
-  tiers: Map<string, TierOption[]>;
-}
-
 // v0.26.1 ModelSelect/locales.ts and the Claude/Pi adapters' thinking option tables.
 const english = new Map([
   ["None", "none"], ["Off", "off"], ["Auto", "auto"], ["Minimal", "minimal"],
@@ -24,8 +20,8 @@ const harnessNames = new Map([
   ["codex", "Codex"], ["pi", "Pi"], ["claude-code", "Claude Code"], ["copilot", "GitHub Copilot"],
   ["antigravity", "Antigravity CLI"],
 ]);
-function tierId(harness: string, label: string, index: number, zh: boolean) {
-  if (harness !== "codex" && index === 0 && label === "Default") return "provider-default";
+function knownTierId(harness: string | undefined, label: string, index: number, locale: string) {
+  if (harness && harnessNames.has(harness) && harness !== "codex" && index === 0 && label === "Default") return "provider-default";
   // Copilot's catalog writes the native id verbatim as its label.
   if (harness === "copilot") return /^[A-Za-z0-9._~-]+$/.test(label) ? label : undefined;
   // The local Web catalog calls inspect → parseAntigravityModels ("agy models").
@@ -34,8 +30,8 @@ function tierId(harness: string, label: string, index: number, zh: boolean) {
   }
   const id = english.get(label);
   if (harness === "codex") {
-    if (zh) return chineseCodex.get(label);
-    return id && !["off", "auto", "ultracode"].includes(id) ? id : undefined;
+    if (locale === "zh") return chineseCodex.get(label);
+    return locale === "en" && id && !["off", "auto", "ultracode"].includes(id) ? id : undefined;
   }
   if (harness === "claude-code") return id && !["none", "minimal", "ultra"].includes(id) ? id : undefined;
   if (harness === "pi") return id && !["none", "auto", "ultra", "ultracode"].includes(id) ? id : undefined;
@@ -44,12 +40,10 @@ function tierId(harness: string, label: string, index: number, zh: boolean) {
 
 function harnessId(trigger: Element, session: string) {
   // SessionHarnessIcon exposes the durable id on this exact session's tree row.
-  const key = CSS.escape("session:" + session);
-  const rowIcons = document.querySelectorAll('[role="treeitem"][data-row-key="' + key + '"] [data-harness-id]');
   const ids = new Set<string>();
-  for (const icon of rowIcons) {
-    if (icon.closest("[data-row-key]")?.getAttribute("data-row-key") === "session:" + session) {
-      ids.add(icon.getAttribute("data-harness-id")!);
+  for (const row of sessionRows(session)) {
+    for (const icon of row.querySelectorAll("[data-harness-id]")) {
+      if (icon.closest("[data-row-key]") === row) ids.add(icon.getAttribute("data-harness-id")!);
     }
   }
   // A bitmap HarnessSelect exposes the id directly in harnessIconSources' path.
@@ -57,71 +51,73 @@ function harnessId(trigger: Element, session: string) {
   if (sibling) {
     const name = sibling.getAttribute("title");
     const aria = sibling.getAttribute("aria-label");
-    if (aria !== "Select Harness, current " + name && aria !== "选择 Harness，当前 " + name) return;
+    if (!name || !aria?.includes(name)) return null;
     const src = sibling.querySelector(":scope > img")?.getAttribute("src");
-    if (src) {
-      const id = /^\/harness-icons\/(?:peer\/[^/?]+\/)?([a-z0-9-]+)(?:\?|$)/.exec(src)?.[1];
-      if (!id) return;
-      ids.add(id);
+    if (src?.startsWith("/harness-icons/")) {
+      const encoded = /^\/harness-icons\/(?:peer\/[^/?#]+\/)?([^/?#]+)(?:\?|$)/.exec(src)?.[1];
+      if (!encoded) return null;
+      try { ids.add(decodeURIComponent(encoded)); } catch { return null; }
     }
     // If the selector and projection disagree during a Harness switch, wait.
-    for (const id of ids) if (harnessNames.has(id) && name !== harnessNames.get(id) && name !== id) return;
+    for (const id of ids) if (harnessNames.has(id) && name !== harnessNames.get(id) && name !== id &&
+      (harnessNames.has(name) || Array.from(harnessNames.values()).includes(name))) return null;
   }
-  return ids.size === 1 ? [...ids][0] : undefined;
+  return ids.size > 1 ? null : [...ids][0];
 }
 
-function catalogChanged(records: readonly MutationRecord[], trigger: Element, cache: VerifiedCatalog,
-  sessionNode: Element, session: string, harness: string) {
+// A changed Harness ID or caption already selects another catalog source. Only a directory reload
+// makes the verified tiers of the current source stale.
+function catalogReloaded(records: readonly MutationRecord[], trigger: Element, portal: Element | undefined) {
   // React can start and finish a reload before our rAF. Replay the busy flags backwards:
   // the portal is busy on reload *or* submit, the trigger only on submit.
-  const portal = cache.portal;
   let portalBusy = portal?.getAttribute("aria-busy") === "true";
   let submitting = trigger.getAttribute("aria-busy") === "true";
-  const harnessWrapper = trigger.parentElement?.nextElementSibling;
   for (let i = records.length - 1; i >= 0; i--) {
     const record = records[i]!;
-    const el = record.target;
-    if (record.type !== "attributes" || !(el instanceof Element)) continue;
-    const attr = record.attributeName;
-    if (attr === "aria-busy" && el === portal) {
+    if (record.type !== "attributes" || record.attributeName !== "aria-busy") continue;
+    if (record.target === portal) {
       if (portalBusy && record.oldValue !== "true" && !submitting) return true;
       portalBusy = record.oldValue === "true";
-    } else if (attr === "aria-busy" && el === trigger) {
+    } else if (record.target === trigger) {
       submitting = record.oldValue === "true";
-    } else if (attr === "data-conversation-session" && el === sessionNode && record.oldValue !== session) {
-      return true;
-    } else if (attr === "data-harness-id" && el.closest("[data-row-key]")?.getAttribute("data-row-key") === "session:" + session &&
-        record.oldValue !== harness) {
-      return true;
-    } else if (attr === "title" && harnessWrapper?.contains(el) && record.oldValue !== el.getAttribute("title")) {
-      return true;
-    } else if (attr === "src" && harnessWrapper?.contains(el) &&
-        record.oldValue?.split("?")[0] !== el.getAttribute("src")?.split("?")[0]) {
-      return true;
     }
   }
   return false;
 }
 
-function readRows(parent: Element, harness: string, zh: boolean) {
-  const options: TierOption[] = [];
-  const targets = new Map<string, HTMLButtonElement>();
+function readRows(parent: Element, harness: string | undefined, locale: string, captionUltra: boolean) {
+  const rows: { button: HTMLButtonElement; option: TierOption }[] = [];
+  const labels = new Set<string>();
+  const keys = new Set<string>(), aliases = new Set<string>();
   let current: TierOption | undefined;
-  for (const el of nativeChildren(parent)) {
-    if (!(el instanceof HTMLButtonElement) || !el.matches('[role="menuitemradio"]')) return;
-    const nativeLabel = el.querySelector(":scope > span:first-child > span:only-child")?.textContent;
-    if (!nativeLabel) return;
-    const id = tierId(harness, nativeLabel, options.length, zh);
-    if (!id || targets.has(id) || options.some(o => o.nativeLabel === nativeLabel)) return;
-    if (isAutoId(id) && options.some(o => isAutoId(o.id))) return;
-    const option = { id, nativeLabel };
-    const checked = el.getAttribute("aria-checked");
+  for (const button of nativeChildren(parent)) {
+    if (!(button instanceof HTMLButtonElement) || !button.matches('[role="menuitemradio"]')) return;
+    const nativeLabel = button.querySelector(":scope > span:first-child > span:only-child")?.textContent;
+    const visibleLabel = nativeLabel?.normalize("NFC").trim().replace(/\s+/g, " ");
+    if (!nativeLabel || !visibleLabel || labels.has(visibleLabel)) return;
+    labels.add(visibleLabel);
+    // This private key addresses a named native button. It is never sent as a provider effort.
+    const shownUltra = captionUltra && (nativeLabel === "Ultra" || nativeLabel === "极致");
+    const id = knownTierId(harness, nativeLabel, rows.length, locale) ?? (shownUltra ? "ultra" : "native-label:" + nativeLabel);
+    if (keys.has(id)) aliases.add(id);
+    keys.add(id);
+    const option = { id, nativeLabel, ...((button.disabled || button.getAttribute("aria-disabled") === "true") && { disabled: true }) };
+    const checked = button.getAttribute("aria-checked");
     if (checked === "true" && !current) current = option;
     else if (checked !== "false") return;
-    options.push(option);
-    targets.set(id, el);
+    rows.push({ button, option });
   }
-  if (current) return { options, targets, current };
+  if (!rows.length) return;
+  const options = rows.map(row => row.option);
+  for (const option of options) if (aliases.has(option.id)) option.id = "native-label:" + option.nativeLabel;
+  const automatic = options.filter(option => isAutoId(option.id));
+  // A provider may offer "Auto" in addition to the host's "Default". Keep both addressable.
+  if (automatic.length > 1) {
+    const auto = automatic.find(option => option.id === "auto");
+    for (const option of automatic) if (option !== auto) option.id = "native-label:" + option.nativeLabel;
+  }
+  const targets = new Map(rows.map(row => [row.option.id, row.button] as const));
+  if (targets.size === rows.length) return { options, targets, current };
 }
 
 function styleModelPanel(group: Element, portalId: string, cache: VerifiedCatalog, marks: Marks) {
@@ -149,30 +145,30 @@ function styleModelPanel(group: Element, portalId: string, cache: VerifiedCatalo
   return true;
 }
 
-export function createWebProbe(): PickerProbe {
-  const catalogs = new WeakMap<Element, VerifiedCatalog>();
+export function createWebProbe(store?: CatalogStore | null): PickerProbe {
+  const catalogs = createCatalogMemory(store);
+  const views = new WeakMap<Element, { source: string; portal?: Element }>();
   return (warn, records = []) => {
     const result: PickerSnapshot[] = [];
+    let read = false;
     for (const card of document.querySelectorAll("[data-composer-card]")) {
       if (card.closest(editorSelector)) continue;
       const candidates = Array.from(card.querySelectorAll<HTMLButtonElement>(
         'button[aria-haspopup="menu"][aria-expanded][aria-busy][title]',
-      )).filter(b => !b.closest(editorSelector) && /^(?:Select model, current |选择模型，当前 )/.test(b.getAttribute("aria-label") ?? "") &&
+      )).filter(b => !b.closest(editorSelector) && isWebModelButton(b) &&
         b.closest("[data-composer-card]") === card);
       const trigger = candidates[0];
       const sessionNode = card.closest("[data-conversation-session]");
       const session = sessionNode?.getAttribute("data-conversation-session");
       if (candidates.length !== 1 || !trigger || !sessionNode || !session) {
-        catalogs.delete(card);
+        views.delete(card);
         if (candidates.length > 1) warn();
         continue;
       }
       const opened = trigger.getAttribute("aria-expanded") === "true";
-      const fail = () => { catalogs.delete(card); if (opened) warn(); };
+      const warnIfOpen = () => { if (opened) warn(); };
       const harness = harnessId(trigger, session);
-      if (!harness || !harnessNames.has(harness) || (harness === "antigravity" && session.startsWith("web-remote:"))) {
-        fail(); continue;
-      }
+      if (harness === null) { warnIfOpen(); continue; }
 
       const parts = nativeChildren(trigger);
       const [icon, name] = parts;
@@ -182,18 +178,34 @@ export function createWebProbe(): PickerProbe {
       const activeLabel = effort?.textContent;
       if (!icon?.matches("svg") || !name?.matches("span") || !model || !tail?.matches("svg") ||
           (parts.length !== 3 && (parts.length !== 4 || !effort?.matches("span"))) ||
-          trigger.title !== (activeLabel ? model + " · " + activeLabel : model)) { fail(); continue; }
-      const zh = trigger.getAttribute("aria-label")!.startsWith("选择模型，当前 ");
+          trigger.title !== (activeLabel ? model + " · " + activeLabel : model)) { warnIfOpen(); continue; }
+      const triggerLabel = trigger.getAttribute("aria-label")!;
+      const zh = triggerLabel.startsWith("选择模型，当前 ");
+      const locale = zh ? "zh" : triggerLabel.startsWith("Select model, current ") ? "en" : "other";
       const aria = zh ? "选择模型，当前 " + model : "Select model, current " + model;
-      if (trigger.getAttribute("aria-label") !== aria + (activeLabel ? (zh ? "，推理等级 " : ", reasoning effort ") + activeLabel : "")) {
-        fail(); continue;
+      if (locale !== "other" && triggerLabel !== aria + (activeLabel ? (zh ? "，推理等级 " : ", reasoning effort ") + activeLabel : "")) {
+        warnIfOpen(); continue;
       }
-      const source = JSON.stringify([session, harness, zh]);
-      let cache = catalogs.get(card);
-      if (!cache || cache.source !== source || catalogChanged(records, trigger, cache, sessionNode, session, harness)) {
-        cache = { source, tiers: new Map(), ambiguous: new Set() };
-        catalogs.set(card, cache);
+      const scope = catalogScope(session, document.documentElement.lang, locale);
+      const caption = harnessCaption(trigger);
+      const source = catalogSource(scope, harness, caption);
+      if (harness && caption) catalogs.observeIdentity(source, scope, harness, caption);
+      let view = views.get(card);
+      // Navigation can reuse this card or replace it. The last portal belongs only to this live view.
+      if (view?.source !== source) {
+        view = { source };
+        views.set(card, view);
+      } else if (catalogReloaded(records, trigger, view.portal)) {
+        catalogs.forget(source, scope, caption);
       }
+      const invalidate = () => { catalogs.forget(source, scope, caption); delete view.portal; };
+      let refreshing = false;
+      // An unverifiable open menu falls back to native controls. It does not make the verified directory stale.
+      const fail = () => { delete view.portal; if (!refreshing) warnIfOpen(); };
+      const remembered = harness ? undefined : catalogs.byCaption(scope, caption);
+      // If a hidden sidebar removes the provider ID, keep using the latest unambiguous catalog.
+      // An update read from the menu must invalidate the old positions even when the sidebar reappears.
+      let cache = remembered?.catalog ?? catalogs.read(source);
       const marks: Marks = [[icon, "icon"], [tail, "tail"]];
       if (effort) marks.push([effort, "hidden"]);
       const base = {
@@ -201,61 +213,96 @@ export function createWebProbe(): PickerProbe {
         busy: trigger.disabled || trigger.getAttribute("aria-busy") === "true",
       };
       if (!opened) {
-        delete cache.portal;
-        const options = cache.tiers.get(model);
-        const current = options?.find(o => o.nativeLabel === activeLabel);
-        if (!trigger.hasAttribute("aria-controls") && options && current && !cache.ambiguous.has(model)) {
-          result.push({ ...base, tiers: normalizeTiers(options, current.id), selectTier() {} });
+        delete view.portal;
+        if (!trigger.hasAttribute("aria-controls") && activeLabel) {
+          const displayHarness = harness ?? remembered?.harness ?? caption;
+          const codex = remembered !== null && (displayHarness === "codex" || (!harness && displayHarness === "Codex"));
+          const tiers = closedTiers(catalogs.closedCatalog(source, scope, harness, caption, model), model, activeLabel, codex);
+          if (tiers) result.push({ ...base, tiers, selectTier() {} });
         }
         continue;
       }
+      read = true;
       const portalId = trigger.getAttribute("aria-controls");
       const portal = portalId && document.getElementById(portalId);
-      if (!portal || !portalId.endsWith("-menu") || portal.parentElement !== document.body ||
-          portal.getAttribute("aria-label") !== (zh ? "模型与推理等级" : "Model and reasoning effort")) {
+      if (!portal || !portalId.endsWith("-menu") || portal.parentElement !== document.body || !portal.getAttribute("aria-label") ||
+          (locale !== "other" && portal.getAttribute("aria-label") !== (zh ? "模型与推理等级" : "Model and reasoning effort"))) {
         fail(); continue;
       }
-      if (portal.getAttribute("aria-busy") === "true" && trigger.getAttribute("aria-busy") !== "true") {
-        catalogs.delete(card); continue;
+      refreshing = portal.getAttribute("aria-busy") === "true" && trigger.getAttribute("aria-busy") !== "true";
+      if (refreshing) {
+        // ModelSelect keeps its last rows during a refresh. They can supply a disabled preview,
+        // but cannot authorize a selection or populate the next conversation's badge.
+        invalidate();
+        cache = { ambiguous: new Set(cache.ambiguous), tiers: new Map() };
       }
-      cache.portal = portal;
+      view.portal = portal;
+      if (!refreshing && (harness || caption)) {
+        catalogs.remember(source, { scope, catalog: cache, ...(harness && { harness }), ...(caption && { caption }) });
+      }
       const panels = nativeChildren(portal);
       const thinking = panels.at(-1);
       const group = panels.length === 2 ? panels[0] : undefined;
-      if (panels.length > 2 || !thinking?.matches('[role="menu"]') ||
-          thinking.getAttribute("aria-label") !== (zh ? "思考强度" : "Thinking")) { fail(); continue; }
-      const [heading, optionsParent, modelWrap, ...extras] = nativeChildren(thinking);
+      if (panels.length > 2 || !thinking?.matches('[role="menu"]') || !thinking.getAttribute("aria-label") ||
+          (locale !== "other" && thinking.getAttribute("aria-label") !== (zh ? "思考强度" : "Thinking"))) { fail(); continue; }
+      const sections = nativeChildren(thinking);
+      // 0.28.1 MenuSurface prepends an empty decorative div ahead of its three semantic sections.
+      if (thinking.getAttribute("data-menu-material") === "translucent" &&
+          sections[0]?.matches('div[aria-hidden="true"]:empty:not([role]):not([tabindex])')) sections.shift();
+      const [heading, optionsParent, modelWrap, ...extras] = sections;
       const opener = modelWrap?.querySelector(':scope > button[role="menuitem"][aria-expanded]');
-      if (!heading || !(optionsParent instanceof HTMLElement) || !opener ||
+      if (!heading || heading.textContent !== thinking.getAttribute("aria-label") || !(optionsParent instanceof HTMLElement) || !opener ||
           opener.firstElementChild?.textContent !== model || extras.length ||
           (opener.getAttribute("aria-expanded") === "true") !== !!group) { fail(); continue; }
       if (group && (!group.matches('[role="group"]') || opener.getAttribute("aria-controls") !== portalId.slice(0, -5) + "-models" ||
           !styleModelPanel(group, portalId, cache, marks))) { fail(); continue; }
       const emptyMessage = zh ? "当前模型未提供推理等级。" : "This model provides no reasoning effort levels.";
-      if (optionsParent.firstElementChild?.textContent === emptyMessage) {
-        if (cache.tiers.has(model)) cache.tiers.clear();
+      const children = nativeChildren(optionsParent);
+      const only = children[0];
+      if (children.length === 1 && only?.matches("div:not([role])") && !only.childElementCount &&
+          (locale === "other" || only.textContent === emptyMessage)) {
+        if (cache.tiers.get(model)?.length) cache.tiers.clear();
+        cache.tiers.set(model, []);
         continue;
       }
-      const rows = readRows(optionsParent, harness, zh);
+      // A remote Antigravity directory is independent of the local CLI's label table.
+      const mappedHarness = harness === "antigravity" && session.startsWith("web-remote:") ? undefined : harness;
+      const captionUltra = harness === undefined && caption === "Codex";
+      const rows = readRows(optionsParent, mappedHarness, locale, captionUltra);
       if (cache.ambiguous.has(model)) { cache.tiers.delete(model); warn(); continue; }
-      if (!rows || rows.current.nativeLabel !== activeLabel) { fail(); continue; }
+      if (!rows || (activeLabel && rows.current?.nativeLabel !== activeLabel)) { fail(); continue; }
+      const catalogOptions = rows.options.map(({ id, nativeLabel }) => ({ id, nativeLabel }));
       const previous = cache.tiers.get(model);
-      if (previous && JSON.stringify(previous) !== JSON.stringify(rows.options)) cache.tiers.clear();
-      cache.tiers.set(model, rows.options);
+      if (previous && !sameLabels(previous, catalogOptions)) cache.tiers.clear();
+      cache.tiers.set(model, catalogOptions);
       marks.push([thinking, "card"], [heading, "hidden"], [opener, "row"]);
       for (const button of rows.targets.values()) marks.push([button, "hidden"]);
+      const harnessTitle = () => trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]')?.getAttribute("title");
+      const originalHarnessTitle = harnessTitle();
+      let submitted = false;
       result.push({
-        ...base, marks, tiers: normalizeTiers(rows.options, rows.current.id), sliderParent: optionsParent,
+        ...base, busy: refreshing || base.busy, marks, tiers: normalizeTiers(rows.options, rows.current?.id), sliderParent: optionsParent, webPortal: portal,
         ...(!group && { focusFrom: [trigger, opener] }),
         selectTier(id) {
-          const button = rows.targets.get(id);
-          if (button && optionsParent.contains(button) && portal.isConnected &&
-              trigger.getAttribute("aria-controls") === portal.id && trigger.getAttribute("aria-busy") === "false" &&
-              portal.getAttribute("aria-busy") === "false" && !trigger.disabled && !button.disabled &&
-              button.getAttribute("aria-checked") === "false") button.click();
+          if (refreshing || submitted || !rows.targets.has(id) || trigger.disabled || trigger.getAttribute("aria-disabled") === "true" ||
+              trigger.getAttribute("aria-label") !== triggerLabel || trigger.closest("[data-composer-card]") !== card ||
+              trigger.closest("[data-conversation-session]") !== sessionNode || sessionNode.getAttribute("data-conversation-session") !== session ||
+              harnessId(trigger, session) !== harness || harnessTitle() !== originalHarnessTitle || trigger.getAttribute("aria-expanded") !== "true" ||
+              trigger.getAttribute("aria-controls") !== portalId || portal.parentElement !== document.body || document.getElementById(portalId) !== portal ||
+              optionsParent.parentElement !== thinking || thinking.parentElement !== portal || opener.firstElementChild?.textContent !== model ||
+              trigger.getAttribute("aria-busy") !== "false" || portal.getAttribute("aria-busy") !== "false") return;
+          const fresh = readRows(optionsParent, mappedHarness, locale, captionUltra);
+          const button = fresh?.targets.get(id);
+          if (!fresh || fresh.current?.nativeLabel !== rows.current?.nativeLabel || !button ||
+              fresh.options.find(option => option.id === id)?.nativeLabel !== rows.options.find(option => option.id === id)?.nativeLabel ||
+              button.disabled || button.getAttribute("aria-disabled") === "true" || button.getAttribute("aria-checked") !== "false") return;
+          submitted = true;
+          button.click();
+          return true;
         },
       });
     }
+    catalogs.persist(read);
     return result;
   };
 }

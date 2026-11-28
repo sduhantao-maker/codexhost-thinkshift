@@ -13,8 +13,10 @@ function isBusy(trigger: HTMLButtonElement) {
 }
 
 function select(button: HTMLButtonElement | undefined, menu: HTMLElement, trigger: HTMLButtonElement) {
-  if (button && menu.isConnected && menu.contains(button) && trigger.isConnected && !isBusy(trigger) &&
-      !button.disabled && button.getAttribute("aria-checked") === "false") button.click();
+  if (!button || !menu.isConnected || !menu.contains(button) || !trigger.isConnected || isBusy(trigger) ||
+      button.disabled || button.getAttribute("aria-disabled") === "true" || button.getAttribute("aria-checked") !== "false") return false;
+  button.click();
+  return true;
 }
 
 function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | undefined {
@@ -54,7 +56,7 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
     const checked = child.getAttribute("aria-checked");
     if (!id || !text?.matches("span") || !nativeLabel || tierButtons.has(id) ||
         (checked !== "true" && checked !== "false")) return invalid();
-    const option = { id, nativeLabel };
+    const option = { id, nativeLabel, ...((child.disabled || child.getAttribute("aria-disabled") === "true") && { disabled: true }) };
     if (checked === "true") {
       if (selected) return invalid();
       selected = option;
@@ -111,7 +113,17 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
     trigger, chipParent: trigger, modelKey: JSON.stringify([harnessId ?? "", currentModel.dataset.modelId]), marks,
     tiers: normalizeTiers(options, selected?.id), busy: isBusy(trigger),
     ...(open && { sliderParent: main, focusFrom: [trigger, main, openModels, ...tierButtons.values()] }),
-    selectTier: id => select(tierButtons.get(id), main, trigger),
+    selectTier(id) {
+      const submitted = select(tierButtons.get(id), main, trigger);
+      // The Desktop renderer hides its manual popover synchronously before submitting.
+      // Keep the same panel on screen in this event, with its native outside/Escape dismissal.
+      if (submitted && open && main.isConnected && root.isConnected && root.style.display !== "none" &&
+          !main.matches(":popover-open") && document.activeElement === trigger) {
+        if (trigger.disabled) main.showPopover?.();
+        else trigger.click();
+        if (main.matches(":popover-open")) main.querySelector<HTMLElement>(".mtp-track, .mtp-auto, .mtp-static")?.focus({ preventScroll: true });
+      }
+    },
     selectModel: id => select(modelButtons.get(id), models, trigger),
   };
 }

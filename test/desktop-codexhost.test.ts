@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readDesktopHarness } from "../src/adapters/desktop-codexhost";
 import { desktopDom, startPicker } from "../src/adapters/runtime";
-import { desktopHarness } from "./host-fixture";
+import { desktopHarness, pressSliderKeys } from "./host-fixture";
 
 const six = ["low", "medium", "high", "xhigh", "max", "ultra"];
 const secondKey = "demo\u001ffast";
@@ -162,6 +162,31 @@ describe("A · renderer-owned picker", () => {
     expect(readDesktopHarness(vi.fn())[0]!.modelKey).not.toBe(previous);
   });
 
+  it("offers custom provider tiers in native order and submits the original option id", () => {
+    const host = fixture();
+    const ids = ["mode-a2", "mode-b7", "mode-c4"];
+    const labels = ["简洁", "均衡", "深入"];
+    host.rebuild(ids, ids[1]);
+    host.secondary.textContent = labels[1]!;
+    host.main.querySelectorAll<HTMLButtonElement>("button[data-thinking-option-id]").forEach((button, i) => {
+      button.firstElementChild!.textContent = labels[i]!;
+    });
+    host.open(true);
+    const { api } = desktopHarness();
+    const stop = startPicker("A", readDesktopHarness, desktopDom(api));
+    try {
+      const badge = host.main.querySelector(".mtp-tier-badge")!;
+      expect(badge.textContent).toBe(labels[1]);
+      pressSliderKeys(host.main, "Home");
+      expect(badge.textContent).toBe(labels[0]);
+      pressSliderKeys(host.main, "ArrowRight", "ArrowRight");
+      expect(badge.textContent).toBe(labels[2]);
+      expect(host.tierEvents).not.toHaveBeenCalled();
+      pressSliderKeys(host.main, "Enter");
+      expect(host.tierEvents.mock.calls).toEqual([[ids[2]]]);
+    } finally { stop(); }
+  });
+
   it("leaves zero and off-only standalone menus intact, including their trigger and selection text", () => {
     const host = fixture();
     const warn = vi.fn();
@@ -233,7 +258,7 @@ describe("A · renderer-owned picker", () => {
       expect(host.main.querySelector("[role=slider]")).toBeNull();
       host.trigger.click();
       await flushFrame();
-      expect(host.main.querySelectorAll(".mtp-tick")).toHaveLength(6);
+      expect(host.main.querySelector("[role=slider]")?.getAttribute("aria-valuemax")).toBe("5");
       host.rebuild(six);
       await flushFrame();
       expect(host.main.querySelectorAll(".mtp-slider")).toHaveLength(1);
@@ -242,9 +267,12 @@ describe("A · renderer-owned picker", () => {
       await flushFrame();
       expect(host.main.querySelector(".mtp-track")).toBeNull();
       expect(host.main.querySelectorAll(".mtp-auto, .mtp-static")).toHaveLength(2);
-      expect(host.trigger.querySelector(".mtp-trigger-badge")?.textContent).toBe("· auto");
+      expect(host.trigger.querySelector(".mtp-trigger-badge")?.textContent).toBe("Auto");
       host.main.querySelector<HTMLButtonElement>(".mtp-static")!.click();
       expect(host.tierEvents.mock.calls).toEqual([["off"]]);
+      await flushFrame();
+      expect(host.main.querySelector(".mtp-slider")).not.toBeNull();
+      host.open(false);
       await flushFrame();
       expect(host.main.querySelector(".mtp-slider")).toBeNull();
       host.rebuild(["off"], "off", secondKey);
@@ -278,7 +306,7 @@ describe("A · renderer-owned picker", () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await vi.advanceTimersByTimeAsync(400);
       expect(host.tierEvents.mock.calls).toEqual([["medium"]]);
-      expect(document.activeElement).toBe(host.trigger);
+      expect(document.activeElement).toBe(host.main.querySelector(".mtp-track"));
     } finally { stop(); }
   });
 });

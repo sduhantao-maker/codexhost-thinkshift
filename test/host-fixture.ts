@@ -52,3 +52,10 @@ export function webHarness() {
   } } };
   return { api, reclaim: f.reclaim };
 }
+
+export function pressSliderKeys(container: ParentNode, ...keys: string[]) {
+  const track = container.querySelector<HTMLElement>('[role="slider"]')!;
+  for (const key of keys) {
+    track.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }
+}

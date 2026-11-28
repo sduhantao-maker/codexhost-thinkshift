@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { normalizeTiers } from "../src/core/tiers";
 import { desktopDom, startPicker, webDom } from "../src/adapters/runtime";
 import type { PickerSnapshot } from "../src/adapters/types";
-import { desktopHarness, webHarness } from "./host-fixture";
+import { desktopHarness, pressSliderKeys, webHarness } from "./host-fixture";
 
 function fixture() {
   document.body.innerHTML = `<div data-codex-composer-root><div data-codexhost-model-control="demo" data-composer-card>
@@ -57,14 +57,75 @@ it("keeps a pending tier on unrelated mutations and consumes the next native sna
   let run: FrameRequestCallback = () => {};
   vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { run = fn; return 1; });
   const stop = startPicker("A", () => [snapshot], desktopDom(desktopHarness().api));
-  parent.querySelectorAll<HTMLButtonElement>(".mtp-tick")[1]!.click();
+  pressSliderKeys(parent, "End", "Enter");
   expect(selectTier).toHaveBeenCalledOnce();
   const text = () => parent.querySelector(".mtp-tier-badge")?.textContent;
   document.body.append(document.createElement("aside")); await Promise.resolve(); run(0);
-  expect(text()).toBe("high");
+  expect(text()).toBe("High");
   trigger.setAttribute("aria-busy", "false"); await Promise.resolve(); run(1);
-  expect(text()).toBe("low"); stop();
+  expect(text()).toBe("Low"); stop();
 });
+
+it.each(["desktop", "web"])("%s previews signal only, restores native appearance and ignores its own changes", async surface => {
+  vi.useFakeTimers();
+  const { trigger, parent, snapshot, selectTier } = fixture();
+  const options = ["low", "medium", "high", "xhigh", "max", "ultra"].map(id => ({ id, nativeLabel: id }));
+  let current: PickerSnapshot = { ...snapshot, tiers: normalizeTiers(options, "low") };
+  let run: FrameRequestCallback = () => {};
+  const raf = vi.fn((fn: FrameRequestCallback) => { run = fn; return 1; });
+  vi.stubGlobal("requestAnimationFrame", raf);
+  const stop = startPicker(surface === "desktop" ? "A" : "C", () => [current],
+    surface === "desktop" ? desktopDom(desktopHarness().api) : webDom(webHarness().api));
+  const track = parent.querySelector<HTMLElement>('[role="slider"]')!;
+  const rail = parent.querySelector<HTMLElement>(".mtp-rail")!;
+  const signal = trigger.querySelector<HTMLElement>(".mtp-signal")!;
+  const badge = trigger.querySelector<HTMLElement>(".mtp-trigger-badge")!;
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 30));
+  const drag = (type: string, x: number) =>
+    track.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: x, bubbles: true }));
+  const level = (el: HTMLElement) => el.style.getPropertyValue("--mtp-tier-level");
+  let nativeChanges = 0;
+  async function deliver() {
+    trigger.title = String(++nativeChanges);
+    await Promise.resolve();
+    run(nativeChanges);
+  }
+
+  drag("pointerdown", 100);
+  expect(level(signal)).toBe("1");
+  expect(signal.querySelectorAll("[data-lit=true]")).toHaveLength(4);
+  expect([badge.textContent, level(badge)]).toEqual(["Low", "0"]);
+  await Promise.resolve();
+  expect(raf).not.toHaveBeenCalled();
+  await deliver(); // An unchanged native snapshot during the gesture.
+  expect(level(signal)).toBe("1");
+  track.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(level(signal)).toBe("0");
+  expect(selectTier).not.toHaveBeenCalled();
+
+  drag("pointerdown", 80); drag("pointerup", 80);
+  expect(selectTier).toHaveBeenLastCalledWith("max");
+  current = { ...current, busy: true }; await deliver();
+  expect([level(signal), badge.textContent]).toEqual(["0.8", "Low"]);
+  vi.advanceTimersByTime(2500);
+  expect(level(signal)).toBe("0");
+  current = { ...current, busy: false }; await deliver();
+  drag("pointerdown", 40); drag("pointerup", 40); await deliver(); // Native rejection.
+  expect([level(signal), badge.textContent]).toEqual(["0", "Low"]);
+  drag("pointerdown", 40); drag("pointerup", 40);
+  current = { ...current, tiers: normalizeTiers(options, "high") }; await deliver();
+  expect([level(signal), level(badge), badge.textContent]).toEqual(["0.4", "0.4", "High"]);
+
+  drag("pointerdown", 100);
+  current = { ...current, modelKey: "other", tiers: normalizeTiers(options, "medium") }; await deliver();
+  expect([level(signal), badge.textContent]).toEqual(["0.2", "Medium"]);
+  pressSliderKeys(parent, "End", "Enter");
+  const { sliderParent: _removed, ...closed } = current;
+  current = closed; await deliver();
+  expect([level(signal), level(badge), badge.textContent]).toEqual(["0.2", "0.2", "Medium"]);
+  stop();
+});
+
 it("warns once for an unrecognised picker and leaves native controls unchanged", async () => {
   const { trigger } = fixture();
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

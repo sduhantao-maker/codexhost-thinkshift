@@ -1,7 +1,8 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWebProbe } from "../src/adapters/web-dsh";
 import { startPicker, webDom } from "../src/adapters/runtime";
-import { webHarness } from "./host-fixture";
+import { pressSliderKeys, webHarness } from "./host-fixture";
 
 const en = ["Low", "Medium", "High", "Extra High", "Max", "Ultra"];
 const zh = ["低", "中", "高", "超高", "最大", "极致"];
@@ -93,18 +94,246 @@ function run() {
   disposers.push(stop);
   return host;
 }
+
+function prependMaterial(panel: Element) {
+  panel.setAttribute("data-menu-material", "translucent");
+  const layer = document.createElement("div");
+  layer.className = "native-material";
+  layer.setAttribute("aria-hidden", "true");
+  panel.prepend(layer);
+  return layer;
+}
+
+const placing = "data-cx-ext-model-tier-picker-placing";
+function firstPaintFixture(anchorTop = 500) {
+  vi.useFakeTimers();
+  const page = fixture("codex", true);
+  const style = document.createElement("style");
+  style.textContent = readFileSync("src/core/styles.css", "utf8");
+  document.body.append(style);
+  vi.spyOn(page.trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(52, anchorTop, 120, 28));
+  let sequence = 0;
+  function backing(anchor: string) {
+    const el = document.createElement("div");
+    el.setAttribute("data-menu-backing", "");
+    el.style.setProperty("--dsh-menu-anchor", anchor);
+    document.body.append(el);
+    return el;
+  }
+  function surface(panel: Element) {
+    const anchor = "--dsh-menu-test-" + ++sequence;
+    prependMaterial(panel);
+    (panel as HTMLElement).style.setProperty("--dsh-menu-anchor", anchor);
+    return backing(anchor);
+  }
+  function open(labels = zh, initialTop = 175) {
+    const portal = page.open(labels);
+    const material = surface(portal.firstElementChild!);
+    Object.defineProperties(portal, {
+      offsetHeight: { get: () => portal.querySelector(".mtp-track") ? 152 : 316 },
+      offsetWidth: { get: () => 256 },
+    });
+    portal.style.top = initialTop + "px";
+    vi.spyOn(portal, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(12, parseFloat(portal.style.top), 256, portal.offsetHeight));
+    return { portal, material };
+  }
+  return { page, open, surface, backing, expectedTop: Math.max(12, anchorTop - 8 - 152) };
+}
 afterEach(() => {
   for (const stop of disposers.splice(0)) stop();
   document.body.replaceChildren();
   document.documentElement.lang = "";
   vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("first-paint placement in native-shell", () => {
+  it("takes over a new composer and its open portal in the observer checkpoint, then reveals only after the host commits top", async () => {
+    const f = firstPaintFixture();
+    const composer = f.page.trigger.closest("[data-conversation-session]")!;
+    composer.remove();
+    run();
+    const { portal, material } = f.open();
+    const modelPanel = f.page.models(["Example", "Other"]);
+    const modelBacking = f.surface(modelPanel);
+    const unrelated = f.backing("--another-menu");
+    document.body.append(composer); // No previously observed trigger record is required.
+
+    expect(portal.querySelector(".mtp-track")).toBeNull();
+    await Promise.resolve(); // No rAF or timer has run.
+    expect(portal.querySelector(".mtp-track")).not.toBeNull();
+    for (const el of [portal, material, modelBacking]) {
+      expect(el.hasAttribute(placing)).toBe(true);
+      expect(getComputedStyle(el).opacity).toBe("0");
+      expect(getComputedStyle(el).pointerEvents).toBe("none");
+    }
+    expect(unrelated.hasAttribute(placing)).toBe(false);
+    portal.style.left = "14px"; await Promise.resolve();
+    expect(portal.hasAttribute(placing)).toBe(true);
+    portal.style.top = f.expectedTop + "px";
+    await Promise.resolve();
+    for (const el of [portal, material, modelBacking]) expect(el.hasAttribute(placing)).toBe(false);
+  });
+
+  it.each([false, true])("takes over before the ready frame, including a simultaneous sidebar identity update=%s", async newIdentity => {
+    const f = firstPaintFixture();
+    const row = document.querySelector("[data-row-key]")!;
+    const icon = row.firstElementChild!;
+    if (newIdentity) icon.remove();
+    run();
+    const { portal, material } = f.open();
+    const options = portal.querySelector('[role="menuitemradio"]')!.parentElement!;
+    const radios = [...options.children];
+    const empty = document.createElement("div");
+    empty.textContent = "当前模型未提供推理等级。";
+    options.replaceChildren(empty);
+    portal.setAttribute("aria-busy", "true");
+    await Promise.resolve();
+    expect(portal.querySelector(".mtp-track")).toBeNull();
+    expect(portal.hasAttribute(placing)).toBe(false);
+    expect(material.hasAttribute(placing)).toBe(false);
+    options.replaceChildren(...radios);
+    portal.setAttribute("aria-busy", "false");
+    if (newIdentity) row.append(icon);
+    await Promise.resolve();
+    expect(portal.querySelector(".mtp-track")).not.toBeNull();
+    expect(portal.hasAttribute(placing)).toBe(true);
+    portal.style.top = f.expectedTop + "px"; await Promise.resolve();
+    expect(portal.hasAttribute(placing)).toBe(false);
+  });
+
+  it("renders retained native rows immediately as a disabled slider during refresh and enables them when ready", async () => {
+    const f = firstPaintFixture();
+    run();
+    const { portal } = f.open(zh, f.expectedTop);
+    portal.setAttribute("aria-busy", "true");
+    await Promise.resolve();
+    const initial = portal.querySelector(".mtp-track")!;
+    expect(initial?.getAttribute("aria-disabled")).toBe("true");
+    pressSliderKeys(portal, "End", "Enter");
+    expect(f.page.send).not.toHaveBeenCalled();
+    portal.setAttribute("aria-busy", "false");
+    await Promise.resolve();
+    expect(portal.querySelector(".mtp-track")).toBe(initial);
+    expect(initial.getAttribute("aria-disabled")).toBe("false");
+    pressSliderKeys(portal, "End", "Enter");
+    expect(f.page.send.mock.calls).toEqual([["极致"]]);
+  });
+
+  it("cannot submit or seed a closed catalog from a loading-only snapshot", () => {
+    const f = firstPaintFixture();
+    const probe = createWebProbe(), warn = vi.fn();
+    const { portal } = f.open();
+    portal.setAttribute("aria-busy", "true");
+    const loading = probe(warn)[0]!;
+    expect(loading).toMatchObject({ busy: true, webPortal: portal });
+    expect(loading.tiers.stops).toHaveLength(6);
+    loading.selectTier("ultra");
+    // A no-longer-current loading snapshot must not gain permission to select after the host reports ready.
+    portal.setAttribute("aria-busy", "false");
+    loading.selectTier("ultra");
+    expect(f.page.send).not.toHaveBeenCalled();
+    f.page.close();
+    expect(probe(warn)[0]?.tiers).toMatchObject({ stops: [], triggerLabel: "低" });
+    f.open();
+    const fresh = probe(warn)[0]!;
+    expect(fresh.busy).toBe(false);
+    fresh.selectTier("ultra"); fresh.selectTier("ultra");
+    expect(f.page.send.mock.calls).toEqual([["极致"]]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each(["error", "ambiguous"])("keeps a loading menu native when the retained rows are %s", condition => {
+    const f = firstPaintFixture();
+    const { portal } = f.open(condition === "ambiguous" ? ["重复", "重复"] : zh);
+    const options = portal.querySelector('[role="menuitemradio"]')!.parentElement!;
+    if (condition === "error") {
+      const error = document.createElement("div");
+      error.innerHTML = "<span>目录加载失败</span><button>重试</button>";
+      options.prepend(error);
+    }
+    portal.setAttribute("aria-busy", "true");
+    run();
+    expect(portal.querySelector(".mtp-track")).toBeNull();
+    expect(portal.hasAttribute(placing)).toBe(false);
+  });
+
+  it("leaves a clamped but already aligned menu visible without even a transient mark", async () => {
+    const f = firstPaintFixture(82);
+    const host = run();
+    const mark = vi.spyOn(host.api.dom, "mark");
+    const { portal } = f.open(zh, 12);
+    await Promise.resolve();
+    expect(portal.querySelector(".mtp-track")).not.toBeNull();
+    expect(mark.mock.calls.some(([, key]) => key === "placing")).toBe(false);
+  });
+
+  it.each([{ kind: "empty", labels: [] }, { kind: "ambiguous", labels: ["重复", "重复"] }])("leaves a $kind menu and its backing visible", async ({ labels }) => {
+    const f = firstPaintFixture();
+    const host = run();
+    const mark = vi.spyOn(host.api.dom, "mark");
+    const { portal, material } = f.open(labels);
+    await Promise.resolve();
+    expect(portal.querySelector(".mtp-track")).toBeNull();
+    expect(portal.hasAttribute(placing)).toBe(false);
+    expect(material.hasAttribute(placing)).toBe(false);
+    expect(mark.mock.calls.some(([, key]) => key === "placing")).toBe(false);
+  });
+
+  it("returns the open menu to native controls if its options become ambiguous while waiting for top", async () => {
+    const f = firstPaintFixture();
+    run();
+    const { portal, material } = f.open();
+    await Promise.resolve();
+    expect(portal.hasAttribute(placing)).toBe(true);
+    const radios = portal.querySelectorAll('[role="menuitemradio"] > span:first-child > span');
+    radios[1]!.textContent = radios[0]!.textContent;
+    await Promise.resolve();
+    await vi.advanceTimersToNextFrame();
+    expect(portal.querySelector(".mtp-track")).toBeNull();
+    expect(portal.querySelector('[data-cx-ext-model-tier-picker-hidden]')).toBeNull();
+    expect(portal.hasAttribute(placing)).toBe(false);
+    expect(material.hasAttribute(placing)).toBe(false);
+  });
+
+  it("releases stale marks on close, on timeout for an unresponsive host, and on unload before paint", async () => {
+    const f = firstPaintFixture();
+    const host = run();
+    const first = f.open(); await Promise.resolve();
+    expect(first.portal.hasAttribute(placing)).toBe(true);
+    f.page.close();
+    await Promise.resolve();
+    await vi.advanceTimersToNextFrame();
+    expect(first.portal.hasAttribute(placing)).toBe(false);
+    expect(first.material.hasAttribute(placing)).toBe(false);
+
+    const second = f.open(); await Promise.resolve();
+    expect(second.portal.hasAttribute(placing)).toBe(true);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(second.portal.hasAttribute(placing)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.portal.hasAttribute(placing)).toBe(false);
+    expect(second.material.hasAttribute(placing)).toBe(false);
+    expect(second.portal.querySelector(".mtp-track")).not.toBeNull();
+
+    f.page.close(); await Promise.resolve();
+    const third = f.open(); await Promise.resolve();
+    expect(third.material.hasAttribute(placing)).toBe(true);
+    host.reclaim();
+    expect(document.querySelector("[" + placing + "]")).toBeNull();
+    expect(third.portal.querySelector(".mtp-track")).toBeNull();
+    third.portal.style.top = f.expectedTop + "px";
+    await vi.advanceTimersByTimeAsync(300);
+    expect(document.querySelector("[" + placing + "]")).toBeNull();
+  });
 });
 
 it("verifies Codex's localized radio buttons, preserves their order and caches a closed chip", () => {
   const page = fixture("codex", true);
   const probe = createWebProbe();
   const warn = vi.fn();
-  expect(probe(warn)).toEqual([]);
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "低", stops: [] });
   page.open(zh, "超高");
   const state = probe(warn)[0]!;
   expect(state.tiers.stops.map(o => o.id)).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
@@ -115,8 +344,112 @@ it("verifies Codex's localized radio buttons, preserves their order and caches a
   page.close();
   expect(probe(warn)[0]?.tiers.extreme).toBe(true);
   expect(probe(warn)[0]?.sliderParent).toBeUndefined();
-  expect(createWebProbe()(warn)).toEqual([]);
+  // A reload restores the stored directory. Without one, the native Codex + Ultra caption still ranks the chip.
+  expect(createWebProbe()(warn)[0]?.tiers).toMatchObject({ currentIndex: 5, currentId: "ultra", extreme: true });
+  expect(createWebProbe(null)(warn)[0]?.tiers).toMatchObject({ triggerLabel: "ultra", extreme: true, stops: [] });
   expect(warn).not.toHaveBeenCalled();
+});
+
+it("reads the 0.28.1 translucent thinking and model menus without marking their material layers", () => {
+  const page = fixture("codex", true);
+  const portal = page.open(zh, "高");
+  const surface = portal.firstElementChild!;
+  const thinkingMaterial = prependMaterial(surface);
+  const group = page.models(["Example", "Other"]);
+  const modelMaterial = prependMaterial(group);
+  const host = run();
+  expect(surface.querySelector(".mtp-track")?.getAttribute("aria-valuenow")).toBe("2");
+  expect(group.hasAttribute("data-cx-ext-model-tier-picker-card")).toBe(true);
+  expect(thinkingMaterial.hasAttribute("data-cx-ext-model-tier-picker-hidden")).toBe(false);
+  expect(modelMaterial.hasAttribute("data-cx-ext-model-tier-picker-hidden")).toBe(false);
+  pressSliderKeys(surface, "End", "Enter");
+  expect(page.send.mock.calls).toEqual([["极致"]]);
+  host.reclaim();
+  expect(surface.firstElementChild).toBe(thinkingMaterial);
+});
+
+it("reanchors only the open Web portal after mounting, resizing, rebuilding or restoring its rows", async () => {
+  const observers = new Map<Element, () => void>();
+  vi.stubGlobal("ResizeObserver", class {
+    private target?: Element;
+    constructor(private readonly callback: () => void) {}
+    observe(target: Element) { this.target = target; observers.set(target, this.callback); }
+    disconnect() { if (this.target) observers.delete(this.target); }
+  });
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextId = 0;
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { frames.set(++nextId, fn); return nextId; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await Promise.resolve();
+      const due = [...frames.values()]; frames.clear();
+      for (const fn of due) fn(16 * i);
+    }
+  }
+
+  const page = fixture("codex", true);
+  let width = 256, enhancedHeight = 152;
+  function open() {
+    const portal = page.open(zh, "高");
+    prependMaterial(portal.firstElementChild!);
+    Object.defineProperties(portal, {
+      offsetWidth: { get: () => width },
+      offsetHeight: { get: () => portal.querySelector(".mtp-track") &&
+        portal.querySelectorAll('[role="menuitemradio"][data-cx-ext-model-tier-picker-hidden]').length === 6 ? enhancedHeight : 316 },
+    });
+    return portal;
+  }
+  const placed: number[][] = [];
+  const place = (e: Event) => {
+    const portal = e.target as HTMLElement;
+    expect(portal.parentNode).toBe(document.body);
+    expect(e.bubbles).toBe(false);
+    placed.push([portal.offsetWidth, portal.offsetHeight]);
+    // React writes the native top again; that mutation must not start a refresh loop.
+    portal.style.top = (500 - 8 - portal.offsetHeight) + "px";
+  };
+  window.addEventListener("scroll", place, true);
+  try {
+    const portal = open();
+    const host = run();
+    expect(placed).toEqual([[256, 152]]);
+    const notify = observers.get(portal)!;
+    notify(); await flush();
+    expect(placed).toHaveLength(1);
+    // Narrower viewport and a wrapped description, including several notifications before paint.
+    width = 218; enhancedHeight = 174; notify();
+    enhancedHeight = 192; notify(); await flush();
+    expect(placed).toEqual([[256, 152], [218, 192]]);
+    notify(); await flush(); expect(placed).toHaveLength(2);
+
+    const radio = portal.querySelector('[role="menuitemradio"]')!;
+    const rebuilt = radio.cloneNode(true) as HTMLElement;
+    rebuilt.removeAttribute("data-cx-ext-model-tier-picker-hidden");
+    radio.replaceWith(rebuilt); await flush();
+    expect(placed).toHaveLength(3); // Same final size, but the host could have measured its native rows.
+
+    enhancedHeight = 201; notify(); page.close(); await flush();
+    expect(placed).toHaveLength(3);
+    expect(observers.has(portal)).toBe(false);
+    const reopened = open(); await flush();
+    expect(placed.at(-1)).toEqual([218, 201]);
+    enhancedHeight = 206; observers.get(reopened)!();
+    host.reclaim(); await flush();
+    expect(placed.slice(3)).toEqual([[218, 201], [218, 316]]);
+    expect(observers.has(reopened)).toBe(false);
+  } finally { window.removeEventListener("scroll", place, true); vi.unstubAllGlobals(); }
+});
+
+it.each(["unmarked", "interactive", "not empty", "misplaced"])("preserves native controls with an unverified %s layer", variant => {
+  const page = fixture("codex", true);
+  const surface = page.open(zh).firstElementChild!;
+  const layer = prependMaterial(surface);
+  if (variant === "unmarked") surface.removeAttribute("data-menu-material");
+  if (variant === "interactive") layer.setAttribute("role", "menuitem");
+  if (variant === "not empty") layer.append(document.createElement("button"));
+  if (variant === "misplaced") surface.append(layer);
+  expect(createWebProbe()(vi.fn())).toEqual([]);
 });
 
 it("scopes the native Default and opaque Copilot ids to this Harness", () => {
@@ -144,6 +477,36 @@ it("identifies a local bitmap HarnessSelect without a tree row", () => {
   expect(read(vi.fn())).toEqual([]);
 });
 
+it.each(["recent", "linked"])("uses the exact %s session identity with a vector harness button and observes changes", async kind => {
+  const page = fixture("codex", true);
+  const row = document.querySelector("[data-row-key]")!;
+  const group = document.createElement("div");
+  group.setAttribute("data-sidebar-group", "peer:group");
+  row.before(group); group.append(row);
+  row.setAttribute("data-row-key", kind === "linked" ? "linked:peer:group:demo:1" : "recent:demo:1");
+  const wrapper = document.createElement("span");
+  wrapper.innerHTML = '<button aria-haspopup="menu" title="Codex" aria-label="选择 Harness，当前 Codex"><svg></svg></button>';
+  page.trigger.parentElement!.after(wrapper);
+  const panel = page.open(zh, "超高").firstElementChild!;
+  prependMaterial(panel);
+  run();
+  expect(panel.querySelector(".mtp-track")?.getAttribute("aria-valuenow")).toBe("3");
+  page.close();
+  await vi.waitFor(() => expect(document.querySelector(".mtp-trigger-badge")?.textContent).toBe("Xhigh"));
+  row.firstElementChild!.setAttribute("data-harness-id", "pi");
+  await vi.waitFor(() => expect(document.querySelector(".mtp-trigger-badge")).toBeNull());
+  if (kind === "linked") {
+    group.setAttribute("data-sidebar-group", "other");
+    row.firstElementChild!.setAttribute("data-harness-id", "codex");
+    page.open(zh);
+    expect(createWebProbe()(vi.fn())[0]?.tiers.currentId).toBe("native-label:低");
+    group.setAttribute("data-sidebar-group", "peer:group");
+    await vi.waitFor(() => expect(document.querySelector(".mtp-track")).not.toBeNull());
+    group.setAttribute("data-sidebar-group", "other");
+    await vi.waitFor(() => expect(document.querySelector(".mtp-tier-badge")?.textContent).toBe("低"));
+  }
+});
+
 it("never takes identity from another selected conversation or stale retained effort", () => {
   const page = fixture();
   const probe = createWebProbe();
@@ -151,26 +514,140 @@ it("never takes identity from another selected conversation or stale retained ef
   expect(probe(vi.fn())).toHaveLength(1);
   page.close();
   page.caption("Example", "Custom");
-  expect(probe(vi.fn())).toEqual([]);
+  expect(probe(vi.fn())[0]?.tiers).toMatchObject({ triggerLabel: "Custom", stops: [] });
   page.caption("Example", "Low");
   document.querySelector("[data-conversation-session]")!.setAttribute("data-conversation-session", "other");
   document.querySelector("[data-row-key]")!.setAttribute("aria-selected", "true");
-  expect(probe(vi.fn())).toEqual([]);
+  expect(probe(vi.fn())[0]?.tiers).toMatchObject({ triggerLabel: "Low", stops: [] });
   page.open();
-  expect(probe(vi.fn())).toEqual([]);
+  expect(probe(vi.fn())[0]?.tiers.currentId).toBe("native-label:Low");
 });
 
-it.each([
-  ["codex", ["Low", "High", "New setting"]], ["codex", ["Low", "Low"]],
-  ["claude-code", ["Default", "Auto", "High"]], ["deepseek-harness", ["Low", "High"]],
-])("keeps the entire picker native for unsupported or ambiguous rows in %s", (harness, labels) => {
-  const page = fixture(harness as string);
-  page.open(labels as string[]);
+it.each([["Low", "Low"], ["重复", " 重复 "], ["e\u0301", "é"]])("preserves native controls for indistinguishable labels (%s, %s)", (first, second) => {
+  const page = fixture("custom");
+  page.open([first, second]);
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
   const host = run();
   expect(document.querySelector("[data-mtp-owned]")).toBeNull();
   expect(warning).toHaveBeenCalledTimes(1);
   host.reclaim();
+});
+
+it.each(["deepseek-harness", "workbuddy", "third.party", "vendor-experimental"])("uses the native labels and buttons for %s", harness => {
+  const page = fixture(harness, true);
+  const labels = ["即答", "じっくり", "Résumé : A/B"];
+  const portal = page.open(labels, labels[1]);
+  const state = createWebProbe()(vi.fn())[0]!;
+  expect(state.tiers.stops.map(o => o.nativeLabel)).toEqual(labels);
+  const target = state.tiers.stops[2]!;
+  state.selectTier(target.id); state.selectTier(target.id);
+  expect(page.send.mock.calls).toEqual([[labels[2]]]);
+  run();
+  expect(portal.querySelector(".mtp-tier-badge")?.textContent).toBe(labels[1]);
+  expect(portal.querySelector(".mtp-copy-area")?.hasAttribute("hidden")).toBe(true);
+  expect(portal.querySelector(".mtp-description")?.textContent).toBe("");
+  expect(portal.querySelector("[role=slider]")?.getAttribute("aria-valuetext")).toBe(labels[1]);
+  expect(document.querySelector(".mtp-trigger-badge")?.textContent).toBe(labels[1]);
+  expect(portal.textContent).not.toContain("native-label:");
+});
+
+it("keeps a new native option and preserves distinct Default and Auto actions", () => {
+  const codex = fixture();
+  codex.open(["Low", "Studio", "Ultra"], "Studio");
+  const state = createWebProbe()(vi.fn())[0]!;
+  expect(state.tiers.stops.map(t => t.id)).toEqual(["low", "native-label:Studio", "ultra"]);
+  const claude = fixture("claude-code");
+  claude.open(["Default", "Auto", "High"], "Auto");
+  const next = createWebProbe()(vi.fn())[0]!;
+  expect(next.tiers.autoOption?.id).toBe("auto");
+  expect(next.tiers.stops.map(t => t.nativeLabel)).toEqual(["Default", "High"]);
+  next.selectTier(next.tiers.stops[0]!.id);
+  expect(claude.send.mock.calls).toEqual([["Default"]]);
+});
+
+it("accepts an unselected menu in another UI language and enables the first native choice", () => {
+  const page = fixture("custom");
+  document.documentElement.lang = "fr";
+  const portal = page.open(["Rapide", "Réflexion"], "", "Exemple");
+  page.trigger.querySelectorAll("span")[1]!.remove();
+  page.trigger.setAttribute("aria-label", "Choisir le modèle, sélection actuelle Exemple");
+  portal.setAttribute("aria-label", "Modèle et réflexion");
+  const thinking = portal.firstElementChild!;
+  thinking.setAttribute("aria-label", "Niveau de réflexion");
+  thinking.firstElementChild!.textContent = "Niveau de réflexion";
+  document.querySelector('[data-row-key]')!.remove();
+  run();
+  expect(portal.querySelector(".mtp-track")?.hasAttribute("aria-valuenow")).toBe(false);
+  pressSliderKeys(portal, "End", "Enter");
+  expect(page.send.mock.calls).toEqual([["Réflexion"]]);
+});
+
+it("accepts a native Default checkmark even when the trigger only displays the model", () => {
+  const page = fixture("pi");
+  page.open(["Default", "High"], "Default");
+  page.caption("Example", "");
+  page.trigger.querySelectorAll("span")[1]!.remove();
+  const state = createWebProbe()(vi.fn())[0]!;
+  expect(state.tiers.currentId).toBe("provider-default");
+  state.selectTier("high");
+  expect(page.send.mock.calls).toEqual([["High"]]);
+});
+
+it("rejects conflicting checkmarks or captions, a renamed target, and an unavailable radio", () => {
+  const page = fixture("vendor");
+  const portal = page.open(["A", "B"], "A");
+  const probe = createWebProbe();
+  const state = probe(vi.fn())[0]!, id = state.tiers.stops[1]!.id;
+  const target = portal.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[1]!;
+  target.setAttribute("aria-disabled", "true"); state.selectTier(id);
+  target.removeAttribute("aria-disabled");
+  target.firstElementChild!.firstElementChild!.textContent = "C"; state.selectTier(id);
+  target.firstElementChild!.firstElementChild!.textContent = "B";
+  target.setAttribute("aria-checked", "true"); state.selectTier(id);
+  expect(probe(vi.fn())).toEqual([]);
+  target.setAttribute("aria-checked", "false"); page.caption("Example", "B");
+  expect(probe(vi.fn())).toEqual([]);
+  expect(page.send).not.toHaveBeenCalled();
+});
+
+it("submits to the live replacement row carrying the same unique native label exactly once", () => {
+  const page = fixture("workbuddy");
+  const portal = page.open(["Estimación", "実行"], "Estimación");
+  const state = createWebProbe()(vi.fn())[0]!;
+  const original = portal.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[1]!;
+  const replacement = original.cloneNode(true) as HTMLButtonElement;
+  const submitted = vi.fn();
+  replacement.addEventListener("click", submitted);
+  original.replaceWith(replacement);
+  const id = state.tiers.stops[1]!.id;
+  state.selectTier(id); state.selectTier(id);
+  expect(submitted).toHaveBeenCalledOnce();
+  expect(page.send).not.toHaveBeenCalled();
+});
+
+it("recognizes an explicit Codex Ultra caption without borrowing a different provider's semantics", () => {
+  const page = fixture("vendor", true);
+  page.open(["低", "极致"], "极致");
+  expect(createWebProbe()(vi.fn())[0]!.tiers.extreme).toBe(false);
+  document.querySelector("[data-row-key]")!.remove();
+  const wrapper = document.createElement("span");
+  wrapper.innerHTML = '<button title="Codex" aria-label="选择 Harness，当前 Codex" aria-haspopup="menu"><svg></svg></button>';
+  page.trigger.parentElement!.after(wrapper);
+  const state = createWebProbe()(vi.fn())[0]!;
+  expect(state.tiers.extreme).toBe(true);
+  expect(state.tiers.stops[0]!.id).toBe("native-label:低");
+});
+
+it.each([false, true])("presents the native enabled state for a sole unselected choice (disabled=%s)", disabled => {
+  const page = fixture("vendor");
+  const portal = page.open(["唯一档"], "");
+  portal.querySelector("button")!.disabled = disabled;
+  run();
+  const button = portal.querySelector<HTMLButtonElement>(".mtp-static")!;
+  expect(button.disabled).toBe(disabled);
+  expect(portal.querySelector(".mtp-track")).toBeNull();
+  button.click();
+  expect(page.send.mock.calls).toEqual(disabled ? [] : [["唯一档"]]);
 });
 
 it("discards all cached models when the verified directory changes", () => {
@@ -187,7 +664,7 @@ it("discards all cached models when the verified directory changes", () => {
   expect(probe(warn)).toHaveLength(1);
   page.close();
   page.caption("First", "Low");
-  expect(probe(warn)).toEqual([]);
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "Low", stops: [] });
 
   page.open(en, "High", "First");
   page.models(["First", "First", "Second"]);
@@ -204,13 +681,13 @@ it("invalidates on a different Harness, an empty directory or an unverified load
   expect(probe(warn)).toHaveLength(1);
   page.close();
   document.querySelector("[data-harness-id]")!.setAttribute("data-harness-id", "pi");
-  expect(probe(warn)).toEqual([]);
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "Low", stops: [] });
   const portal = page.open(["Low", "High"]);
   expect(probe(warn)).toHaveLength(1);
   portal.setAttribute("aria-busy", "true");
-  expect(probe(warn)).toEqual([]);
+  expect(probe(warn)[0]).toMatchObject({ busy: true, webPortal: portal });
   page.close();
-  expect(probe(warn)).toEqual([]);
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "Low", stops: [] });
   page.open([], "");
   expect(probe(warn)).toEqual([]);
   expect(document.body.textContent).toContain("This model provides no reasoning effort levels.");
@@ -223,7 +700,7 @@ it("reconciles replaced React rows, blocks repeat or busy commits and reclaims e
   const host = run();
   const first = document.querySelector(".mtp-track")!;
   expect(first.getAttribute("aria-valuemax")).toBe("1");
-  document.querySelectorAll<HTMLButtonElement>(".mtp-tick")[1]!.click();
+  pressSliderKeys(document, "End", "Enter");
   expect(page.send.mock.calls).toEqual([["High"]]);
   const portal = page.open(en, "High");
   await vi.waitFor(() => expect(document.querySelector(".mtp-track")?.getAttribute("aria-valuemax")).toBe("5"));
@@ -232,7 +709,7 @@ it("reconciles replaced React rows, blocks repeat or busy commits and reclaims e
   page.trigger.setAttribute("aria-busy", "true");
   portal.setAttribute("aria-busy", "true");
   await vi.waitFor(() => expect(document.querySelector(".mtp-track")?.getAttribute("aria-disabled")).toBe("true"));
-  document.querySelectorAll<HTMLButtonElement>(".mtp-tick")[4]!.click();
+  pressSliderKeys(document, "End", "ArrowLeft", "Enter");
   expect(page.send).toHaveBeenCalledTimes(1);
   host.reclaim();
   expect(document.querySelector("[data-mtp-owned],[data-cx-web-ext-mount]")).toBeNull();
@@ -278,7 +755,9 @@ it("reads Antigravity labels from the verified local CLI catalog only", () => {
   const remote = "web-remote:demo";
   document.querySelector("[data-row-key]")!.setAttribute("data-row-key", "session:" + remote);
   document.querySelector("[data-conversation-session]")!.setAttribute("data-conversation-session", remote);
-  expect(probe(vi.fn())).toEqual([]);
+  const choices = probe(vi.fn())[0]!.tiers.stops;
+  expect(choices.map(t => t.nativeLabel)).toEqual(["Low", "Medium", "XHigh"]);
+  expect(choices.map(t => t.id)).toEqual(["native-label:Low", "native-label:Medium", "native-label:XHigh"]);
 });
 
 it.each(["reload", "submit", "harness"])("replays coalesced %s mutations before rendering a closed chip", transition => {
@@ -301,6 +780,295 @@ it.each(["reload", "submit", "harness"])("replays coalesced %s mutations before 
       portal.setAttribute("aria-busy", "false");
     }
     page.close();
-    expect(probe(warn, observer.takeRecords())).toHaveLength(transition === "submit" ? 1 : 0);
+    // Only a directory reload makes the verified positions stale. A Harness ID that returns to its
+    // previous value selects the same catalog, and a submit merely updates the current tier.
+    expect(probe(warn, observer.takeRecords())[0]?.tiers.stops).toHaveLength(transition === "reload" ? 0 : en.length);
   } finally { observer.disconnect(); }
+});
+
+it.each(["reuse", "remount"])("restores the confirmed chip after returning to a thread with a %s composer", async lifecycle => {
+  let page = fixture();
+  function setSession(id: string) {
+    document.querySelector("[data-conversation-session]")!.setAttribute("data-conversation-session", id);
+    document.querySelector("[data-row-key]")!.setAttribute("data-row-key", "session:" + id);
+  }
+  function switchTo(id: string) {
+    if (lifecycle === "remount") page = fixture();
+    setSession(id);
+    page.caption("Example", "High");
+  }
+  const signalCount = () => document.querySelectorAll(".mtp-signal [data-lit=true]").length;
+  const tone = () => document.querySelector(".mtp-trigger-badge")?.getAttribute("data-tone");
+  // Local threads share the Host's model directory. Another thread is ranked before its menu opens.
+  page.open(en, "High");
+  run();
+  expect(signalCount()).toBe(2);
+  page.close();
+  switchTo("second");
+  await vi.waitFor(() => expect(page.trigger.querySelector(".mtp-signal")?.getAttribute("data-tone")).toBe("tier"));
+  expect(tone()).toBe("tier");
+  expect(document.querySelector(".mtp-trigger-badge")?.textContent).toBe("High");
+  expect(signalCount()).toBe(2);
+  // A directory update read in one thread replaces the positions in every thread.
+  page.open(["Low", "High"], "High");
+  await vi.waitFor(() => expect(signalCount()).toBe(4));
+  page.close();
+  switchTo("demo:1");
+  await vi.waitFor(() => expect(signalCount()).toBe(4));
+  expect(tone()).toBe("tier");
+  expect(document.querySelector(".mtp-trigger-badge")?.textContent).toBe("High");
+  expect(page.trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(page.send).not.toHaveBeenCalled();
+  page.caption("Renamed model", "High");
+  await vi.waitFor(() => expect(signalCount()).toBe(0));
+  expect(tone()).toBe("unranked");
+});
+
+it("retains a verified chip with its sidebar collapsed, in another local session and with the same vector Harness selector", () => {
+  const page = fixture();
+  const wrapper = document.createElement("span");
+  wrapper.innerHTML = '<button aria-haspopup="menu" title="Codex" aria-label="Select Harness, current Codex"><svg></svg></button>';
+  page.trigger.parentElement!.after(wrapper);
+  const probe = createWebProbe();
+  const warn = vi.fn();
+  page.open(en, "High");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+  page.close();
+  document.querySelector("[data-row-key]")!.remove();
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+  const node = document.querySelector("[data-conversation-session]")!;
+  node.setAttribute("data-conversation-session", "draft-second");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+  node.setAttribute("data-conversation-session", "demo:1");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+  wrapper.querySelector("button")!.title = "Another Harness";
+  wrapper.querySelector("button")!.setAttribute("aria-label", "Select Harness, current Another Harness");
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "High", stops: [] });
+});
+
+it("renders a cold Codex Ultra directly from the native trigger without inventing a catalog", () => {
+  const page = fixture("codex", true);
+  page.caption("GPT-6.2-Astra", "极致");
+  run();
+  expect(document.querySelectorAll(".mtp-signal [data-lit=true]")).toHaveLength(4);
+  const badge = document.querySelector<HTMLElement>(".mtp-trigger-badge")!;
+  expect(badge.textContent).toBe("Ultra");
+  expect(badge.dataset.extreme).toBe("true");
+  expect(badge.style.getPropertyValue("--mtp-tier-level")).toBe("1");
+  expect(document.querySelector('[role="slider"]')).toBeNull();
+  expect(page.trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(page.send).not.toHaveBeenCalled();
+});
+
+it("shares a caption-only catalog across remounted local composers without treating its Harness name as an ID", () => {
+  function setup(session: string, caption: string, label = "High") {
+    const page = fixture();
+    document.querySelector("[data-conversation-session]")!.setAttribute("data-conversation-session", session);
+    document.querySelector("[data-row-key]")!.remove();
+    const wrapper = document.createElement("span");
+    wrapper.innerHTML = '<button aria-haspopup="menu"><svg></svg></button>';
+    const button = wrapper.querySelector("button")!;
+    button.title = caption;
+    button.setAttribute("aria-label", "Select Harness, current " + caption);
+    page.trigger.parentElement!.after(wrapper);
+    page.caption("Shared model", label);
+    return page;
+  }
+  const probe = createWebProbe();
+  const warn = vi.fn();
+  const first = setup("first", "My Provider");
+  first.open(["Normal", "High", "Deep"], "High", "Shared model");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+  first.close();
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+  // A new local conversation is ranked from the same provider's verified directory before its menu opens.
+  const second = setup("second", "My Provider");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+  second.open(["High", "Deep"], "High", "Shared model");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(0);
+  // The latest verified directory also applies when returning to the first conversation.
+  setup("first", "My Provider");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(0);
+  setup("first", "Other provider");
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "High", stops: [] });
+  const next = setup("first", "Codex", "Ultra");
+  expect(probe(warn)[0]?.tiers).toMatchObject({ currentId: "ultra", extreme: true, stops: [] });
+  next.open(en, "Ultra", "Shared model");
+  expect(probe(warn)[0]?.tiers.extreme).toBe(true);
+  next.close();
+  expect(probe(warn)[0]?.tiers).toMatchObject({ currentIndex: 5, extreme: true });
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it("keeps a caption-only chip unranked after different confirmed Harness IDs use the same name", () => {
+  const page = fixture("vendor-one");
+  const wrapper = document.createElement("span");
+  wrapper.innerHTML = '<button aria-haspopup="menu" title="Shared" aria-label="Select Harness, current Shared"><svg></svg></button>';
+  page.trigger.parentElement!.after(wrapper);
+  const probe = createWebProbe(), warn = vi.fn();
+  page.open(en, "High");
+  expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+  page.close();
+  document.querySelector("[data-harness-id]")!.setAttribute("data-harness-id", "vendor-two");
+  expect(probe(warn)[0]?.tiers.triggerLabel).toBe("High");
+  document.querySelector("[data-row-key]")!.remove();
+  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "High", stops: [] });
+});
+
+it("keeps the latest confirmed positions after the provider ID disappears and reappears", () => {
+  const page = fixture();
+  const identity = document.querySelector("[data-row-key]")!;
+  const wrapper = document.createElement("span");
+  wrapper.innerHTML = '<button aria-haspopup="menu" title="Codex" aria-label="Select Harness, current Codex"><svg></svg></button>';
+  page.trigger.parentElement!.after(wrapper);
+  const probe = createWebProbe();
+  page.open(en, "High");
+  expect(probe(vi.fn())[0]?.tiers.currentIndex).toBe(2);
+  identity.remove();
+  page.open(["High", "Ultra"], "High");
+  expect(probe(vi.fn())[0]?.tiers.currentIndex).toBe(0);
+  page.close();
+  document.body.prepend(identity);
+  expect(probe(vi.fn())[0]?.tiers.currentIndex).toBe(0);
+});
+
+describe("verified directories across conversations", () => {
+  const storageKey = "model-tier-picker:web-catalogs";
+  const claudeLevels = ["Low", "Medium", "High", "Extra High", "Max"];
+  // A new conversation shows only the Harness name. Its first message adds the sidebar row with the provider ID.
+  function composer(session: string, model = "claude-opus-5-5", label = "Max", harness?: string) {
+    const page = fixture(harness ?? "claude-code", true);
+    document.querySelector("[data-conversation-session]")!.setAttribute("data-conversation-session", session);
+    const row = document.querySelector("[data-row-key]")!;
+    if (harness) row.setAttribute("data-row-key", "session:" + session);
+    else row.remove();
+    const wrapper = document.createElement("span");
+    wrapper.innerHTML = '<button aria-haspopup="menu" title="Claude Code" aria-label="选择 Harness，当前 Claude Code"><svg></svg></button>';
+    page.trigger.parentElement!.after(wrapper);
+    page.caption(model, label);
+    return page;
+  }
+  const remote = (host: string, session: string) => "web-remote:" +
+    btoa(JSON.stringify([host, session])).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+  it("ranks a new conversation before its menu opens and keeps the rank after its first message", () => {
+    const probe = createWebProbe(), warn = vi.fn();
+    const draft = composer("draft-1");
+    expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "Max", stops: [] });
+    draft.open(claudeLevels, "Max", "claude-opus-5-5");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(4);
+    draft.open(["Low", "High"], "High", "claude-sonnet-5");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+    draft.close();
+
+    composer("draft-2");
+    const fresh = probe(warn)[0]!.tiers;
+    expect(fresh).toMatchObject({ currentIndex: 4, extreme: false });
+    expect(fresh.stops.map(option => option.nativeLabel)).toEqual(claudeLevels);
+    // After the first message the same conversation has a real ID and the sidebar supplies claude-code.
+    const sent = composer("01a2-real", "claude-opus-5-5", "Max", "claude-code");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(4);
+    // Re-verifying the same labels under the provider ID keeps every other model's positions.
+    sent.open(claudeLevels, "Max", "claude-opus-5-5");
+    expect(probe(warn)[0]?.tiers.currentId).toBe("max");
+    sent.close();
+    sent.caption("claude-sonnet-5", "High");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+    composer("draft-3", "claude-sonnet-5", "High");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("paints the purple tier chip in a new conversation without opening the menu", async () => {
+    const first = composer("draft-1");
+    first.open(claudeLevels, "Max", "claude-opus-5-5");
+    run();
+    first.close();
+    await vi.waitFor(() => expect(first.trigger.getAttribute("aria-expanded")).toBe("false"));
+    const next = composer("draft-2");
+    await vi.waitFor(() => expect(next.trigger.querySelector(".mtp-signal")).not.toBeNull());
+    const signal = next.trigger.querySelector<HTMLElement>(".mtp-signal")!;
+    expect(signal.dataset.tone).toBe("tier");
+    expect(signal.querySelectorAll("[data-lit=true]")).toHaveLength(4);
+    expect(next.trigger.querySelector(".mtp-trigger-badge")?.getAttribute("data-tone")).toBe("tier");
+    expect(next.send).not.toHaveBeenCalled();
+  });
+
+  it("restores verified chips after a reload without storing conversation IDs", () => {
+    const page = composer("draft-secret-1");
+    page.open(claudeLevels, "High", "claude-opus-5-5");
+    expect(createWebProbe()(vi.fn())[0]?.tiers.currentIndex).toBe(2);
+    page.close();
+    const stored = localStorage.getItem(storageKey)!;
+    expect(stored).toContain("claude-opus-5-5");
+    expect(stored).not.toContain("draft-secret-1");
+    // A reloaded page or reactivated extension has a new adapter instance.
+    composer("draft-after-reload", "claude-opus-5-5", "High");
+    run();
+    const signal = document.querySelector<HTMLElement>(".mtp-signal")!;
+    expect(signal.dataset.tone).toBe("tier");
+    expect(signal.querySelectorAll("[data-lit=true]")).toHaveLength(3);
+  });
+
+  it("keeps each remote Host's directory separate, and remote drafts private to themselves", () => {
+    const probe = createWebProbe(), warn = vi.fn();
+    function at(session: string) {
+      const page = fixture("deepseek-harness");
+      document.querySelector("[data-conversation-session]")!.setAttribute("data-conversation-session", session);
+      document.querySelector("[data-row-key]")!.setAttribute("data-row-key", "session:" + session);
+      page.caption("Example", "High");
+      return page;
+    }
+    at(remote("host-a", "one")).open(["Low", "High"], "High");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+    at(remote("host-a", "two"));
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+    for (const session of [remote("host-b", "one"), "local-thread", "web-remote:draft-1"]) {
+      at(session);
+      expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "High", stops: [] });
+    }
+    at("web-remote:draft-1").open(["High", "Deep"], "High");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(0);
+    at("web-remote:draft-2");
+    expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "High", stops: [] });
+    at(remote("host-a", "three"));
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
+  });
+
+  it("keeps the verified directory while an open menu cannot be verified", () => {
+    const page = fixture();
+    const probe = createWebProbe(), warn = vi.fn();
+    const portal = page.open(en, "High");
+    expect(probe(warn)).toHaveLength(1);
+    portal.setAttribute("aria-label", "Unexpected");
+    expect(probe(warn)).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    page.close();
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+  });
+
+  it.each([
+    ["truncated JSON", "{"],
+    ["another version", JSON.stringify({ version: 2, catalogs: [], entries: [] })],
+    ["malformed options", JSON.stringify({ version: 1, catalogs: [{ ambiguous: [], tiers: [["Example", [{ id: 1 }]]] }],
+      entries: [{ source: "x", scope: "y", catalog: 0 }] })],
+  ])("ignores unreadable stored directories (%s)", (_name, raw) => {
+    localStorage.setItem(storageKey, raw);
+    fixture();
+    expect(createWebProbe()(vi.fn())[0]?.tiers).toMatchObject({ triggerLabel: "Low", stops: [] });
+  });
+
+  it("keeps the in-memory directory when storage is unavailable", () => {
+    const store = {
+      getItem: vi.fn((): string | null => { throw new Error("denied"); }),
+      setItem: vi.fn((): void => { throw new Error("quota"); }),
+    };
+    const page = fixture();
+    const probe = createWebProbe(store);
+    page.open(en, "High");
+    expect(probe(vi.fn())[0]?.tiers.currentIndex).toBe(2);
+    page.close();
+    expect(probe(vi.fn())[0]?.tiers.currentIndex).toBe(2);
+    expect(store.setItem).toHaveBeenCalled();
+  });
 });

@@ -34,11 +34,19 @@
 | 模型子面板 | 用户点击或悬停模型入口后才渲染 `[role="group"]` 子面板，其 `[id="<useId>-models"][role="menu"]` 与模型入口展开时的 `aria-controls` 对应。目录超过四项时才有 `input[role="searchbox"]`，其 `aria-controls` 也指向同一模型列表。每个 `[role="none"]` 行内，模型按钮是 `[role="menuitemradio"][id][aria-checked]`，星标是 `[role="menuitem"][aria-pressed]`。模型按钮 id 内的序号随搜索和排序变化，title 是显示名称，DOM 未提供 provider/model 唯一键。 | 153–204、390–411、696–712、741–770、839–918、980–1003 |
 | 忙碌与提交 | 触发器的 `aria-busy` 表示存在 pending selection；`disabled` 表示输入框锁定。portal 的 `aria-busy` 还包含目录加载；档位按钮在 pending 时 disabled。实际提交只代点已核实且可用的行。原生先把焦点放回触发器，成功回执到达时，若用户仍处在原来的菜单才关闭；拒绝时显示 toast。同值的原生点击也会关菜单，插件应直接忽略同值提交。 | 243–244、529–589、645–675、681–695、950–976、1007–1016 |
 
-定位触发器要排除同一输入框里的 Fast 和 Harness 按钮。上游把三者放在同一个 `conversation.input.model` 插槽，并在模型控件不可用时返回 null。独立的 Harness 按钮也有 `aria-haspopup="menu"`、`aria-busy`。中文/英文触发器标签分别来自 `trigger.aria` 系列。Codex 本地化把 xhigh 显示为「超高」或「Extra High」，max 显示为「最大」或「Max」，ultra 显示为「极致」或「Ultra」。这些映射属于 **宿主输入**；插件输出的短标签按方案 §2.1。[InputBar.tsx L673–677、830–863](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx#L673) · [ModelControls.tsx L10–19](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelControls.tsx#L10) · [HarnessSelect.tsx L179–202](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/HarnessSelect.tsx#L179) · [locales.ts L22–39、76–93](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/locales.ts#L22)
+定位触发器要排除同一输入框里的 Fast 和 Harness 按钮。上游把三者放在同一个 `conversation.input.model` 插槽，并在模型控件不可用时返回 null。独立的 Harness 按钮也有 `aria-haspopup="menu"`、`aria-busy`。中文/英文触发器标签分别来自 `trigger.aria` 系列。Codex 本地化把 xhigh 显示为「超高」或「Extra High」，max 显示为「最大」或「Max」，ultra 显示为「极致」或「Ultra」。这些映射属于 **宿主输入**；插件输出的短标签见 [i18n.ts](../src/core/i18n.ts)。[InputBar.tsx L673–677、830–863](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx#L673) · [ModelControls.tsx L10–19](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelControls.tsx#L10) · [HarnessSelect.tsx L179–202](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/HarnessSelect.tsx#L179) · [locales.ts L22–39、76–93](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/locales.ts#L22)
 
 模型已经选定时，打开菜单先显示思考卡；尚未选定时直接打开模型面板。窄窗可能隐藏仍挂载的思考卡。菜单外 mousedown、焦点离开输入框控件和 portal 都可关闭；Esc 会先从模型子面板返回。原生 root 还处理方向键和 Tab，并可能试图聚焦已被 mark 隐藏的原生按钮。Phase 3 的键盘测试须从触发器进入：验证可以抵达滑杆，滑杆的方向键只移动一次，Esc 仍按宿主方式关闭（251–263、272–298、358–389、413–527、633–644）。[ModelSelect.module.css L143–155、520–540](https://github.com/BytePioneer-AI/codex-host/blob/a416aa48/apps/web-ui/packages/client/ui-model-selection/src/client/ModelSelect.module.css#L143)
 
+0.28.1 的原生 ModelSelect 用触发器位置和 portal 高度设置坐标。插件收起原生档位列表后，在已关联的 portal 上通知宿主重新测量。后续只监听打开菜单的有效尺寸变化，关闭后释放监听。左右子菜单、窄屏替换及顶边避让继续由宿主决定。
+
+0.1.9 在发现新 portal 或目录刷新完成的 DOM 通知中立即接管。若新高度已经生效而宿主尚未提交相应坐标，菜单及其专属背板只参与测量，等提交的位置与触发器对齐后显示。目录刷新时，仍能核实的旧档位可用于显示禁用滑杆，在新目录就绪前不接受提交，也不写入缓存。
+
+0.1.10 在档位提交期间保留面板。Web 端沿用原生选项的提交回调；在确认前将焦点临时移到插件自己的状态提示，确认后把焦点交回当前滑杆。原生的点击外部关闭行为仍然有效。Desktop 外部 Harness 同步收起手动弹层时，插件在同一次选档事件中恢复原弹层。
+
 ### 已实现的 Web 映射和缓存
+
+在 0.28.1 的发行包中，`ui-model-selection/client.js` 用 `MenuSurface` 渲染思考卡。`web/assets/index-BJq8mT6r.js` 中的这个组件会在标题前插入一个空的、带 `aria-hidden="true"` 的材质层。适配器识别这层装饰后，再检查标题、原生档位按钮和模型入口。0.1.6 按三个直属子元素解构思考卡，遇到这第四项会回退到原生列表。
 
 C 按当前输入框所属会话识别 Harness。会话列表提供身份时，只有行键与输入框的会话标识精确对应才使用其 `data-harness-id`。相邻 Harness 按钮可提供带 id 的原生图标路径。两处证据冲突时保留原生控件。
 
@@ -48,9 +56,9 @@ C 按当前输入框所属会话识别 Harness。会话列表提供身份时，�
 | Claude Code、Pi | 只采用相应适配器在此版本中明确列出的 label/id 对照。 |
 | Copilot | 目录直接以原始 id 作 label。逐行核验，保留能够唯一对应的 id。 |
 | 本地 Antigravity | Web 目录来自 CLI 检查，`parseAntigravityModels` 有 Low、Medium、High、XHigh 的明确映射。刻度取本次目录实际提供的项。 |
-| DeepSeek、WorkBuddy 及无法证明映射的远端目录 | 提供方可独立指定显示名和 id。当前视图保留原生控件。 |
+| DeepSeek、WorkBuddy、远程及自定义提供方 | 对有原生行但无公开 effort id 的选项，用本菜单中唯一的原生标签关联按钮，保留顺序和标签；提交交给该按钮自身的处理器。 |
 
-非 Codex 宿主插入的首项 Default 对应 `provider-default`。重复标签、同名模型或两种自动语义并存时保留原生控件。确认过的选项按 Harness、模型显示名保存在当前激活实例的内存里，并隔离输入框、会话和语言。观测到目录加载、未过滤的模型清单变化、档位列表变化或 Harness 切换时，清除对应的整份缓存。宿主在菜单关闭期间静默更改目录而没有任何 DOM 变化时，下一次展开会重新核验。实现和测试见 [Web 适配器](../src/adapters/web-dsh.ts) 与 [Web 夹具](../test/web-dsh.test.ts)。
+当前菜单的选项标签须可唯一区分；有歧义时保留原生选择器。识别到宿主的默认项及提供方自己的 Auto 时，两者仍可分别选择。0.1.22 起目录按主机、提供方、Harness 名称、语言和模型隔离，不再按会话。`ui-model-selection` 让所有本机会话共用同一个模型目录，只有 `web-remote:` 会话使用各自远程主机的目录；插件据此让本机会话共享已核实的档位，远程会话按会话 ID 中编码的主机隔离，无法解出主机的远程草稿仍只用于自身。核实结果写入同源 `localStorage` 的 `model-tier-picker:web-catalogs`，只含模型名、档位 id 与原生标签，不含会话 ID。页面刷新或扩展重新激活后同步读回，首帧即可显示已知档位。元素引用和点击目标只存在于当前打开的菜单中。切回会话时重新读取触发器，重新打开时再次核验可选项。只有目录重新加载（portal 在非提交状态下进入 `aria-busy`）才清空该提供方的目录；Harness id 或名称变化会直接换用另一份目录，暂时无法核实的打开菜单只退回原生控件，不清空已核实的数据。同一组原生标签在 id 命名空间之间切换（例如草稿只有 Harness 名称、首条消息后才出现 id）时只更新该模型，不影响其他模型。[Web 适配器](../src/adapters/web-dsh.ts) · [会话目录缓存](../src/adapters/web-catalog.ts)
 
 ## B · Codex Desktop 原生 Codex 会话
 
@@ -80,4 +88,4 @@ Desktop 的 A、B 共用一个 MutationObserver，Web 的 C 使用独立的观�
 检查点 1 确认了以下接管条件。
 
 1. A 遇到零档或仅有 `off` 的模型时，整个选择器沿用原生表现。保留原生胶囊和菜单，跳过插件的静态行、信号格和徽标。
-2. C 首次展开并核实映射后，将选项缓存在本次会话的内存中，以 Harness 和模型显示名区分。目录或 Harness 改变时清空缓存。首次展开前、原生 id 无法核实、同名项无法区分时保留原生控件。关闭态的档位文字可能是保留值（ModelSelect.tsx L215–244），需要与已核实的选项匹配才能绘制。
+2. 0.1.8 起，C 可以在菜单关闭时显示触发器已确认的档位文字。打开菜单后，以原生按钮校准真实档位数。0.1.22 起，新开对话、首条消息后获得正式 ID 的对话及切回的旧对话，都按主机、提供方、模型及语言查找已核实的档位目录；目录跨页面刷新保留。
