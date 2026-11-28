@@ -1,5 +1,14 @@
 # 更新日志 / Changelog
 
+## 0.2.1
+
+- 修复新对话中切换档位时面板闪动：宿主在选档期间会把 Harness 图标换成加载圈，插件不再因此重建滑杆，滑块不再跳回旧档位，说明文字和面板高度保持不变。
+- 输入框信号格不再显示灰色：还没展开过菜单的模型（例如 Antigravity 的 Gemini 4 Carbon）按同一 Harness 其他模型的档位或通用强度顺序估计格数，仍为紫色；展开一次后改用实际刻度。
+- 已记住的档位只增不清：刷新模型目录、换用其他模型都不再清空其他模型的记录。使用常见档位名称的提供方（如 DeepSeek）也显示档位说明。
+- Fixed the panel flickering when changing tiers in a new conversation: the host shows a spinner instead of the Harness icon while a selection is pending, and the picker no longer rebuilds its slider, snaps the thumb back or drops the description.
+- The composer signal is no longer gray: models whose menu has not been opened yet, such as Gemini 4 Carbon in Antigravity, are ranked from the same Harness’s other models or the usual strength order and stay purple until their own stops are read.
+- Remembered tiers only grow or get corrected: a model directory reload or reading another model no longer clears them. Providers that use the usual tier names, such as DeepSeek, also show tier descriptions.
+
 ## 0.2.0
 
 - 更名为「思考换挡」（ThinkShift），换用新图标，补充插件市场的详情介绍，并上架 CodexHost 插件市场。扩展 ID 仍为 `model-tier-picker`，已安装的版本可以直接升级，已记住的档位也会保留。
