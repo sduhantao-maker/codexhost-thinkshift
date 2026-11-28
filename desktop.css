@@ -1,4 +1,4 @@
-/* Model Tier Picker · SPDX-License-Identifier: LGPL-3.0-only */
+/* ThinkShift (model-tier-picker) · SPDX-License-Identifier: LGPL-3.0-only */
 :where(.mtp-slider, .mtp-signal, .mtp-trigger-badge, :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card])) {
   --mtp-fg: var(--dsw-alias-label-primary, var(--color-token-text-primary, light-dark(#232327, #f4f3f5)));
   --mtp-muted: var(--dsw-alias-label-secondary, var(--color-token-text-secondary, light-dark(#5d5c64, #c9c7ce)));
@@ -6,20 +6,24 @@
   --mtp-border: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 6%));
   --mtp-shadow: light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 45%));
   --mtp-selected: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 14%));
+  --mtp-hover: light-dark(rgb(0 0 0 / 4%), rgb(255 255 255 / 7%));
   --mtp-track: light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 35%));
   --mtp-dot: light-dark(rgb(58 57 66 / 65%), rgb(255 255 255 / 55%));
-  --mtp-thumb: light-dark(#fff, rgb(255 255 255 / 88%));
+  --mtp-thumb: light-dark(#fff, #e7e6e9);
   --mtp-thumb-ink: #64636a;
-  --mtp-thumb-hot: color-mix(in srgb, var(--mtp-thumb) 86%, var(--mtp-signal-hot));
+  --mtp-thumb-hot: color-mix(in srgb, var(--mtp-thumb) 86%, var(--mtp-lamp));
   --mtp-thumb-shadow: rgb(0 0 0 / 30%);
-  --mtp-signal-hot: light-dark(#b73956, #ff6b81);
-  --mtp-badge-hot: rgba(255,107,129,.28);
-  --mtp-badge-ink: light-dark(#952240, #ffb3bf);
-  --mtp-tick-hot: light-dark(#a42646, #ff7a8a);
-  --mtp-desc-hot: light-dark(#ab293a, #ff6b6b);
+  --mtp-tier-level: 0;
+  --mtp-violet: var(--color-text-chat-accent-purple, light-dark(#7e14d0, #c8a4fb));
+  --mtp-lamp-peak: color-mix(in srgb, #9763f1 77%, var(--mtp-violet));
+  --mtp-lamp-tip: light-dark(#9763f1, #d4b5f3);
+  --mtp-lamp: color-mix(in oklab, light-dark(#7378ac, #a2abdc), var(--mtp-lamp-peak) calc(100% * var(--mtp-tier-level)));
+  --mtp-tier-ink: color-mix(in oklab, light-dark(#504e78, #c1c8e7), var(--mtp-violet) calc(100% * var(--mtp-tier-level)));
+  --mtp-tier-wash: color-mix(in srgb, var(--mtp-lamp) calc(8% + 10% * var(--mtp-tier-level)), transparent);
   --mtp-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 28' preserveAspectRatio='none'%3E%3Cpath d='M0 9 C20 9 25 16 43 13 S70 5 86 7 S112 5 129 3 S150 2 160 1 L160 27 C139 24 133 18 116 21 S88 25 70 23 S50 21 36 22 S11 17 0 17Z'/%3E%3C/svg%3E");
   --mtp-rainbow: repeating-linear-gradient(90deg, #5eead4 0%, #60a5fa 7%, #a78bfa 14%, #f472b6 21%, #fb923c 29%, #facc15 36%, #4ade80 43%, #5eead4 50%);
   --mtp-focus: var(--dsw-focus-ring-color, light-dark(#406da7, #9dc9ff));
+  --mtp-snap: 200ms cubic-bezier(.2,.86,.28,1.12);
 }
 
 /* The adapter supplies the card mark. The screenshot page uses it on a mock menu. */
@@ -37,11 +41,14 @@
 :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row]) {
   display: flex; align-items: center; justify-content: space-between;
   min-height: 34px; padding-inline: 10px; border-radius: 10px; font-size: 14px; font-weight: 500;
+  transition: background-color 110ms ease-out;
+}
+@media (hover: hover) {
+  :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row]):hover:where(:not(:disabled):not([aria-checked="true"])) { background-color: var(--mtp-hover); }
 }
 :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])[aria-checked="true"] { background: var(--mtp-selected); font-weight: 600; }
 
-.mtp-slider { --mtp-inset: 21px; min-width: 0; color: var(--mtp-fg); font: inherit; container-type: inline-size; }
-.mtp-slider:has(.mtp-tick:nth-child(7)) { --mtp-inset: 28px; }
+.mtp-slider { --mtp-first-stop: 46px; min-width: 0; color: var(--mtp-fg); font: inherit; container-type: inline-size; }
 .mtp-slider *, .mtp-slider { box-sizing: border-box; }
 .mtp-slider button { margin: 0; font-family: inherit; cursor: pointer; }
 .mtp-slider[hidden], .mtp-slider [hidden], .mtp-trigger-badge[hidden], .mtp-signal[hidden] { display: none; }
@@ -57,78 +64,109 @@
 .mtp-track {
   position: relative; width: 100%; height: 34px; border-radius: 17px;
   background: var(--mtp-track); overflow: hidden; touch-action: none; cursor: pointer; user-select: none;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 12%);
 }
 .mtp-track:focus-visible, .mtp-auto:focus-visible, .mtp-static:focus-visible { outline: 2px solid var(--mtp-focus); outline-offset: 2px; }
-.mtp-track[aria-disabled="true"], .mtp-slider button:disabled:not(.mtp-static) { opacity: .55; cursor: default; }
-.mtp-rail { position: absolute; inset: 0 var(--mtp-inset); pointer-events: none; }
+.mtp-slider:not([data-pending="true"]) .mtp-track[aria-disabled="true"], .mtp-slider button:disabled:not(.mtp-static) { opacity: .55; cursor: default; }
+.mtp-track[aria-disabled="true"] { cursor: default; }
+/* Leave a short length of wave visible to the left of the thumb at the first stop. */
+.mtp-rail { position: absolute; inset: 0 21px 0 var(--mtp-first-stop); pointer-events: none; }
+.mtp-rail::before {
+  content: ''; position: absolute; inset: calc(50% - 1.5px) -1.5px auto; height: 3px;
+  background: radial-gradient(circle at 1.5px center, var(--mtp-dot) 1px, transparent 1.5px) left center / calc((100% - 3px) / (var(--mtp-stops) - 1)) 3px repeat-x;
+  opacity: .56;
+}
 .mtp-fill {
-  position: absolute; left: calc(7px - var(--mtp-inset)); top: 50%; transform: translateY(-50%);
-  width: calc(var(--mtp-progress) + var(--mtp-inset) - 7px); height: 28px;
-  mask-image: linear-gradient(90deg, rgb(0 0 0 / 42%), black 90%);
-  transition: width 180ms cubic-bezier(.2,.8,.2,1);
+  --mtp-band-ink: light-dark(#23212a, var(--mtp-dot));
+  position: absolute; left: calc(7px - var(--mtp-first-stop)); top: 50%; transform: translateY(-50%);
+  width: calc(var(--mtp-progress) + var(--mtp-first-stop) - 7px); height: 28px;
+  mask-image: linear-gradient(90deg, light-dark(rgb(0 0 0 / 78%), rgb(0 0 0 / 42%)), black 90%);
+  transition: width var(--mtp-snap);
 }
 /* The wave widens toward the thumb while the dots keep their own radius and pitch. */
-.mtp-fill::after {
-  content: ''; position: absolute; inset: 0; background: var(--mtp-dot);
+.mtp-fill::after, .mtp-spectrum {
+  position: absolute; inset: 0;
   mask-image: radial-gradient(circle, black .7px, transparent .95px), var(--mtp-wave);
   mask-size: 3px 3px, 100% 100%; mask-repeat: repeat, no-repeat; mask-composite: intersect;
 }
-.mtp-slider[data-extreme="true"] .mtp-fill { filter: saturate(.82); }
-.mtp-slider[data-extreme="true"] .mtp-fill::before {
-  content: ''; position: absolute; inset: 30% 0; filter: blur(6px); opacity: .35;
+.mtp-fill::after { content: ''; background: var(--mtp-band-ink); }
+.mtp-fill::before { content: ''; position: absolute; inset: 30% 0; filter: blur(6px); opacity: .35; }
+.mtp-spectrum {
+  z-index: 1; filter: saturate(.82);
+  background-color: light-dark(#a6a6a6, white); background-blend-mode: multiply;
 }
-.mtp-slider[data-extreme="true"] .mtp-fill::before, .mtp-slider[data-extreme="true"] .mtp-fill::after {
+.mtp-fill::before, .mtp-spectrum {
   background-image: var(--mtp-rainbow); background-size: 200% 100%;
   animation: mtp-flow 6s linear infinite;
 }
 @keyframes mtp-flow { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 .mtp-thumb {
-  display: grid; place-items: center; position: absolute; top: 2px; left: var(--mtp-progress);
-  width: 30px; height: 30px; border-radius: 10px; transform: translateX(-50%);
-  color: var(--mtp-thumb-ink); background: var(--mtp-thumb); box-shadow: 0 1px 4px var(--mtp-thumb-shadow);
-  transition: left 180ms cubic-bezier(.2,.8,.2,1), scale 180ms cubic-bezier(.2,.8,.2,1);
+  display: flex; align-items: center; justify-content: center; gap: 2px; position: absolute; top: 2px; left: var(--mtp-progress);
+  width: 30px; height: 30px; border-radius: 11px; transform: translateX(-50%);
+  color: var(--mtp-thumb-ink); background: var(--mtp-thumb); box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 1px 4px var(--mtp-thumb-shadow);
+  transition: left var(--mtp-snap), transform var(--mtp-snap), background-color 160ms ease-out;
 }
-.mtp-thumb > span { width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 3px; }
+.mtp-thumb i { width: 3px; height: 3px; background: currentColor; border-radius: 50%; }
+.mtp-slider[data-pending="true"] .mtp-thumb i { animation: mtp-wait 840ms ease-in-out infinite both; }
+.mtp-slider[data-pending="true"] .mtp-thumb i:nth-child(2) { animation-delay: 100ms; }
+.mtp-slider[data-pending="true"] .mtp-thumb i:nth-child(3) { animation-delay: 200ms; }
+@keyframes mtp-wait { 0%, 75%, 100% { opacity: .4; } 35% { opacity: 1; } }
 .mtp-slider[data-extreme="true"] .mtp-thumb { background: var(--mtp-thumb-hot); }
 .mtp-slider[data-dragging="true"] .mtp-track:focus-visible { outline: none; }
-.mtp-slider[data-dragging="true"] .mtp-thumb { scale: 1.06; }
-.mtp-slider[data-dragging="true"] :is(.mtp-thumb,.mtp-fill) { transition-duration: 0s; }
+.mtp-slider[data-dragging="true"] .mtp-thumb { transform: translateX(-50%) scale(1.1,.94); transition-property: transform, background-color; }
+.mtp-slider[data-dragging="true"] .mtp-fill { transition: none; }
 .mtp-slider[data-neutral="true"] .mtp-thumb { background: transparent; box-shadow: inset 0 0 0 2px var(--mtp-muted); color: var(--mtp-muted); }
 .mtp-slider[data-neutral="true"] .mtp-fill { visibility: hidden; }
-.mtp-ticks { position: relative; height: 24px; margin-inline: var(--mtp-inset); }
-.mtp-tick {
-  position: absolute; top: 0; left: calc(100% * var(--mtp-tick) / (var(--mtp-stops) - 1)); transform: translateX(-50%);
-  height: 24px; width: max-content; min-width: 16px; max-width: 65px;
-  border: 0; padding: 0; color: var(--mtp-muted); background: transparent; font-size: 12px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.mtp-copy-area, .mtp-copy-size { display: grid; grid-template-columns: minmax(0, 1fr); }
+.mtp-copy-area > *, .mtp-copy-size > span { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
+.mtp-copy-size, .mtp-description { margin-top: 3px; font-size: 12px; line-height: 17px; }
+.mtp-copy-size { visibility: hidden; pointer-events: none; }
+.mtp-description { color: var(--mtp-muted); }
+.mtp-description, .mtp-tier-badge, .mtp-trigger-badge { transition: color 150ms ease-out, background-color 150ms ease-out; }
+.mtp-slider[data-extreme="true"] .mtp-description { color: var(--mtp-tier-ink); }
+:is(.mtp-slider, .mtp-signal, .mtp-trigger-badge):is([data-tone="auto"], [data-tone="unranked"]) {
+  --mtp-lamp: light-dark(#82749f, #b4a4cb);
+  --mtp-tier-ink: light-dark(#69567b, #c4b6d5);
 }
-.mtp-tick[data-current="true"] { font-weight: 700; color: var(--mtp-fg); }
-.mtp-tick[data-extreme="true"][data-current="true"] { color: var(--mtp-tick-hot); }
-.mtp-ticks[data-staggered="true"] { height: 42px; }
-.mtp-ticks[data-staggered="true"] .mtp-tick { max-width: min(65px, calc(200% / (var(--mtp-stops) - 1))); }
-.mtp-ticks[data-staggered="true"] .mtp-tick:nth-child(even) { top: 18px; }
-.mtp-description { margin-top: 3px; font-size: 12px; line-height: 17px; color: var(--mtp-muted); }
-.mtp-slider[data-extreme="true"] .mtp-description { color: var(--mtp-desc-hot); }
-.mtp-slider[data-extreme="true"] .mtp-tier-badge, .mtp-trigger-badge[data-extreme="true"] {
-  background: var(--mtp-badge-hot); color: var(--mtp-badge-ink);
+.mtp-slider:is([data-tone="tier"], [data-tone="auto"]) .mtp-tier-badge,
+.mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) {
+  background-color: var(--mtp-tier-wash); color: var(--mtp-tier-ink);
 }
-.mtp-signal { display: inline-flex; gap: 1.5px; align-items: end; flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.mtp-signal i { display: block; width: 2.5px; border-radius: 1px; background: currentColor; opacity: .22; }
+.mtp-signal {
+  display: inline-grid; grid-template-columns: repeat(4, 3px); column-gap: 1px; align-items: end; flex: none;
+  overflow: hidden; color: var(--mtp-muted); transition: color 180ms ease-out;
+}
+.mtp-signal:is([data-tone="tier"], [data-tone="auto"]) {
+  color: var(--mtp-lamp);
+  animation: mtp-breathe 4.8s ease-in-out infinite;
+}
+@keyframes mtp-breathe { 0%, 100% { opacity: .76; } 50% { opacity: 1; } }
+.mtp-signal i { display: block; border-radius: 1px; background: currentColor; opacity: .22; transform-origin: center bottom; transform: scaleY(.84); transition: opacity 140ms ease-out, transform 160ms ease-out; }
+.mtp-signal[data-tone="unranked"] { color: var(--mtp-lamp); }
+.mtp-signal[data-tone="unranked"] i { opacity: .55; }
 .mtp-signal i:nth-child(1) { height: 4px; }
 .mtp-signal i:nth-child(2) { height: 6.5px; }
 .mtp-signal i:nth-child(3) { height: 9px; }
 .mtp-signal i:nth-child(4) { height: 11.5px; }
-.mtp-signal i[data-lit="true"] { opacity: 1; }
-.mtp-signal[data-extreme="true"] { color: var(--mtp-signal-hot); filter: drop-shadow(0 0 2px var(--mtp-badge-hot)); }
+.mtp-signal i[data-lit="true"] { opacity: 1; transform: scaleY(1); }
+.mtp-signal:is([data-tone="tier"], [data-tone="auto"]) i[data-lit="true"] {
+  background-image: linear-gradient(to top, currentColor 20%, color-mix(in oklab, currentColor 64%, var(--mtp-lamp-tip)));
+}
+.mtp-signal i[data-lit="true"]:nth-child(2) { transition-delay: 20ms; }
+.mtp-signal i[data-lit="true"]:nth-child(3) { transition-delay: 40ms; }
+.mtp-signal i[data-lit="true"]:nth-child(4) { transition-delay: 60ms; }
 .mtp-trigger-badge {
   display: var(--dsh-composer-model-text-display, inline-block); max-width: 100%; min-width: 0; flex-shrink: 1000;
   white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--mtp-muted); font: inherit;
 }
-.mtp-trigger-badge[data-extreme="true"] { padding: 0 7px; border-radius: 999px; font-size: .92em; }
+.mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) { padding: 0 6px; border-radius: 999px; font-size: .92em; }
 [data-codexhost-compact-composer] .mtp-trigger-badge { display: none; }
+[data-cx-ext-model-tier-picker-placing] { opacity: 0 !important; pointer-events: none !important; }
+.mtp-pending-focus { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-  .mtp-slider .mtp-fill::before, .mtp-slider .mtp-fill::after { animation: none !important; }
-  .mtp-slider :is(.mtp-fill,.mtp-thumb) { transition: none; }
+  .mtp-slider *, .mtp-slider .mtp-fill::before, .mtp-signal, .mtp-signal i, .mtp-trigger-badge,
+  [data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row] { transition: none !important; animation: none !important; }
+  .mtp-slider[data-dragging="true"] .mtp-thumb { transform: translateX(-50%); }
 }
 
 
@@ -140,3 +178,23 @@
 /* The renderer sets these two values inline on its manual popovers. */
 [data-cx-model-tier-picker-card] { border: 1px solid var(--mtp-border) !important; padding: 8px !important; }
 [data-cx-model-tier-picker-header] { background: var(--mtp-card) !important; }
+
+/* Both layers use the same dots and rainbow clock. The gesture only moves their outline. */
+.mtp-drag-material { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .mtp-fill[data-wave-drag] > .mtp-drag-material { opacity: var(--mtp-drag-blend, 0); }
+  .mtp-fill[data-wave-drag]::after { opacity: calc(1 - var(--mtp-drag-blend, 0)); }
+  .mtp-fill[data-wave-drag] > .mtp-spectrum {
+    opacity: calc(1 - var(--mtp-drag-blend, 0));
+  }
+  .mtp-drag-material::before, .mtp-drag-material > .mtp-spectrum {
+    position: absolute; inset: 0;
+    mask: radial-gradient(circle, black .7px, transparent .95px) left top / 3px 3px repeat;
+    clip-path: var(--mtp-drag-clip);
+  }
+  .mtp-drag-material::before { content: ''; background: var(--mtp-band-ink); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mtp-slider { --mtp-wave: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20160%2028'%20preserveAspectRatio%3D'none'%3E%3Cpath%20d%3D%22M0%209.00%204%209.10%208%209.41%2012%209.94%2016%2010.70%2020%2011.60%2024%2012.51%2028%2013.25%2032%2013.67%2036%2013.72%2040%2013.42%2044%2012.83%2048%2012.08%2052%2011.22%2056%2010.29%2060%209.33%2064%208.40%2068%207.58%2072%206.97%2076%206.61%2080%206.55%2084%206.78%2088%207.22%2092%207.49%2096%207.53%20100%207.33%20104%206.93%20108%206.37%20112%205.70%20116%204.99%20120%204.30%20124%203.67%20128%203.12%20132%202.66%20136%202.27%20140%201.96%20144%201.74%20148%201.60%20152%201.50%20156%201.32%20160%201.00L160%2027.00%20156%2026.36%20152%2025.60%20148%2024.70%20144%2023.70%20140%2022.64%20136%2021.63%20132%2020.81%20128%2020.31%20124%2020.19%20120%2020.43%20116%2021.00%20112%2021.69%20108%2022.32%20104%2022.88%20100%2023.35%2096%2023.71%2092%2023.94%2088%2024.04%2084%2024.00%2080%2023.84%2076%2023.58%2072%2023.21%2068%2022.78%2064%2022.35%2060%2021.95%2056%2021.61%2052%2021.39%2048%2021.35%2044%2021.49%2040%2021.72%2036%2022.00%2032%2022.11%2028%2021.87%2024%2021.34%2020%2020.58%2016%2019.67%2012%2018.72%208%2017.86%204%2017.24%200%2017.00Z%22%3E%3Canimate%20attributeName%3D%22d%22%20dur%3D%222.8s%22%20repeatCount%3D%22indefinite%22%20values%3D%22M0%209.00%204%209.10%208%209.41%2012%209.94%2016%2010.70%2020%2011.60%2024%2012.51%2028%2013.25%2032%2013.67%2036%2013.72%2040%2013.42%2044%2012.83%2048%2012.08%2052%2011.22%2056%2010.29%2060%209.33%2064%208.40%2068%207.58%2072%206.97%2076%206.61%2080%206.55%2084%206.78%2088%207.22%2092%207.49%2096%207.53%20100%207.33%20104%206.93%20108%206.37%20112%205.70%20116%204.99%20120%204.30%20124%203.67%20128%203.12%20132%202.66%20136%202.27%20140%201.96%20144%201.74%20148%201.60%20152%201.50%20156%201.32%20160%201.00L160%2027.00%20156%2026.36%20152%2025.60%20148%2024.70%20144%2023.70%20140%2022.64%20136%2021.63%20132%2020.81%20128%2020.31%20124%2020.19%20120%2020.43%20116%2021.00%20112%2021.69%20108%2022.32%20104%2022.88%20100%2023.35%2096%2023.71%2092%2023.94%2088%2024.04%2084%2024.00%2080%2023.84%2076%2023.58%2072%2023.21%2068%2022.78%2064%2022.35%2060%2021.95%2056%2021.61%2052%2021.39%2048%2021.35%2044%2021.49%2040%2021.72%2036%2022.00%2032%2022.11%2028%2021.87%2024%2021.34%2020%2020.58%2016%2019.67%2012%2018.72%208%2017.86%204%2017.24%200%2017.00Z%3BM0%207.25%204%207.61%208%208.15%2012%208.90%2016%209.86%2020%2010.95%2024%2012.06%2028%2012.98%2032%2013.60%2036%2013.85%2040%2013.77%2044%2013.42%2048%2012.94%2052%2012.41%2056%2011.87%2060%2010.91%2064%209.73%2068%208.70%2072%207.88%2076%207.33%2080%207.08%2084%207.12%2088%207.37%2092%207.45%2096%207.27%20100%206.84%20104%206.18%20108%205.31%20112%204.28%20116%203.31%20120%202.87%20124%202.50%20128%202.31%20132%202.12%20136%201.92%20140%201.76%20144%201.64%20148%201.59%20152%201.56%20156%201.45%20160%201.14L160%2027.14%20156%2026.49%20152%2025.66%20148%2024.69%20144%2023.60%20140%2022.44%20136%2021.29%20132%2020.27%20128%2019.50%20124%2019.02%20120%2019.01%20116%2019.32%20112%2020.27%20108%2021.26%20104%2022.13%20100%2022.86%2096%2023.45%2092%2023.89%2088%2024.19%2084%2024.34%2080%2024.37%2076%2024.29%2072%2024.13%2068%2023.90%2064%2023.69%2060%2023.53%2056%2023.18%2052%2022.57%2048%2022.21%2044%2022.07%2040%2022.07%2036%2022.13%2032%2022.03%2028%2021.60%2024%2020.88%2020%2019.93%2016%2018.83%2012%2017.68%208%2016.61%204%2015.75%200%2015.25Z%3BM0%205.97%204%206.35%208%206.96%2012%207.79%2016%208.84%2020%2010.04%2024%2011.26%2028%2012.32%2032%2013.07%2036%2013.49%2040%2013.60%2044%2013.47%2048%2013.26%2052%2013.06%2056%2012.95%2060%2012.18%2064%2010.96%2068%209.85%2072%208.94%2076%208.29%2080%207.92%2084%207.84%2088%207.95%2092%207.87%2096%207.51%20100%206.88%20104%205.97%20108%204.79%20112%203.37%20116%202.03%20120%201.63%20124%201.35%20128%201.41%20132%201.43%20136%201.41%20140%201.38%20144%201.37%20148%201.40%20152%201.45%20156%201.41%20160%201.16L160%2027.16%20156%2026.45%20152%2025.55%20148%2024.51%20144%2023.33%20140%2022.06%20136%2020.77%20132%2019.58%20128%2018.60%20124%2017.87%20120%2017.76%20116%2018.04%20112%2019.36%20108%2020.75%20104%2021.92%20100%2022.89%2096%2023.69%2092%2024.31%2088%2024.76%2084%2025.06%2080%2025.22%2076%2025.25%2072%2025.18%2068%2025.04%2064%2024.91%2060%2024.80%2056%2024.27%2052%2023.22%2048%2022.53%2044%2022.12%2040%2021.90%2036%2021.77%2032%2021.51%2028%2020.93%2024%2020.08%2020%2019.02%2016%2017.81%2012%2016.57%208%2015.41%204%2014.50%200%2013.97Z%3BM0%205.50%204%205.67%208%206.14%2012%206.89%2016%207.91%2020%209.10%2024%2010.34%2028%2011.43%2032%2012.25%2036%2012.75%2040%2012.96%2044%2012.97%2048%2012.95%2052%2013.00%2056%2013.25%2060%2012.80%2064%2011.73%2068%2010.72%2072%209.86%2076%209.23%2080%208.85%2084%208.74%2088%208.80%2092%208.65%2096%208.20%20100%207.43%20104%206.35%20108%204.95%20112%203.22%20116%201.49%20120%200.90%20124%200.52%20128%200.67%20132%200.79%20136%200.87%20140%200.94%20144%201.00%20148%201.09%20152%201.19%20156%201.22%20160%201.07L160%2027.07%20156%2026.27%20152%2025.29%20148%2024.19%20144%2022.96%20140%2021.62%20136%2020.23%20132%2018.94%20128%2017.86%20124%2017.05%20120%2017.04%20116%2017.50%20112%2019.21%20108%2020.91%20104%2022.30%20100%2023.45%2096%2024.37%2092%2025.09%2088%2025.62%2084%2025.96%2080%2026.15%2076%2026.19%2072%2026.10%2068%2025.92%2064%2025.69%2060%2025.42%2056%2024.57%2052%2023.17%2048%2022.22%2044%2021.63%2040%2021.26%2036%2021.02%2032%2020.68%2028%2020.05%2024%2019.16%2020%2018.08%2016%2016.88%2012%2015.67%208%2014.60%204%2013.81%200%2013.50Z%3BM0%205.97%204%205.73%208%205.92%2012%206.46%2016%207.32%2020%208.39%2024%209.54%2028%2010.57%2032%2011.34%2036%2011.81%2040%2012.03%2044%2012.06%2048%2012.10%2052%2012.26%2056%2012.69%2060%2012.60%2064%2011.86%2068%2011.08%2072%2010.39%2076%209.89%2080%209.62%2084%209.58%2088%209.70%2092%209.57%2096%209.13%20100%208.36%20104%207.23%20108%205.74%20112%203.86%20116%201.85%20120%200.88%20124%200.25%20128%200.28%20132%200.36%20136%200.45%20140%200.54%20144%200.63%20148%200.74%20152%200.86%20156%200.94%20160%200.87L160%2026.87%20156%2025.98%20152%2024.96%20148%2023.84%20144%2022.59%20140%2021.22%20136%2019.81%20132%2018.51%20128%2017.47%20124%2016.77%20120%2017.02%20116%2017.86%20112%2019.85%20108%2021.70%20104%2023.18%20100%2024.37%2096%2025.31%2092%2026.02%2088%2026.51%2084%2026.80%2080%2026.91%2076%2026.86%2072%2026.64%2068%2026.28%2064%2025.81%2060%2025.22%2056%2024.00%2052%2022.43%2048%2021.37%2044%2020.72%2040%2020.32%2036%2020.09%2032%2019.77%2028%2019.18%2024%2018.36%2020%2017.37%2016%2016.29%2012%2015.24%208%2014.37%204%2013.87%200%2013.97Z%3BM0%207.25%204%206.53%208%206.35%2012%206.61%2016%207.23%2020%208.10%2024%209.08%2028%209.95%2032%2010.59%2036%2010.94%2040%2011.04%2044%2010.98%2048%2010.93%2052%2011.02%2056%2011.41%2060%2011.64%2064%2011.30%2068%2010.83%2072%2010.40%2076%2010.11%2080%2010.02%2084%2010.14%2088%2010.40%2092%2010.40%2096%2010.08%20100%209.40%20104%208.37%20108%206.96%20112%205.13%20116%202.99%20120%201.58%20124%200.60%20128%200.35%20132%200.26%20136%200.26%20140%200.29%20144%200.35%20148%200.44%20152%200.54%20156%200.63%20160%200.64L160%2026.64%20156%2025.67%20152%2024.64%20148%2023.54%20144%2022.32%20140%2020.98%20136%2019.62%20132%2018.41%20128%2017.54%20124%2017.12%20120%2017.72%20116%2019.00%20112%2021.12%20108%2022.91%20104%2024.32%20100%2025.42%2096%2026.25%2092%2026.85%2088%2027.21%2084%2027.36%2080%2027.31%2076%2027.08%2072%2026.65%2068%2026.03%2064%2025.25%2060%2024.25%2056%2022.73%2052%2021.19%2048%2020.20%2044%2019.63%2040%2019.34%2036%2019.22%2032%2019.02%2028%2018.57%2024%2017.90%2020%2017.08%2016%2016.20%2012%2015.39%208%2014.81%204%2014.67%200%2015.25Z%3BM0%209.00%204%207.85%208%207.32%2012%207.29%2016%207.66%2020%208.31%2024%209.07%2028%209.75%2032%2010.20%2036%2010.36%2040%2010.28%2044%2010.02%2048%209.76%2052%209.63%2056%209.76%2060%2010.17%2064%2010.20%2068%2010.04%2072%209.88%2076%209.83%2080%209.95%2084%2010.27%2088%2010.71%2092%2010.91%2096%2010.77%20100%2010.29%20104%209.46%20108%208.27%20112%206.68%20116%204.63%20120%202.81%20124%201.47%20128%200.85%20132%200.52%20136%200.34%20140%200.27%20144%200.25%20148%200.27%20152%200.32%20156%200.38%20160%200.42L160%2026.42%20156%2025.42%20152%2024.42%20148%2023.37%20144%2022.21%20140%2020.95%20136%2019.70%20132%2018.67%20128%2018.05%20124%2018.00%20120%2018.95%20116%2020.64%20112%2022.67%20108%2024.22%20104%2025.41%20100%2026.31%2096%2026.95%2092%2027.35%2088%2027.53%2084%2027.49%2080%2027.24%2076%2026.79%2072%2026.12%2068%2025.24%2064%2024.15%2060%2022.78%2056%2021.08%2052%2019.79%2048%2019.03%2044%2018.67%2040%2018.57%2036%2018.64%2032%2018.63%2028%2018.37%2024%2017.90%2020%2017.29%2016%2016.63%2012%2016.07%208%2015.78%204%2015.99%200%2017.00Z%3BM0%2010.75%204%209.34%208%208.58%2012%208.33%2016%208.50%2020%208.96%2024%209.53%2028%2010.02%2032%2010.28%2036%2010.24%2040%209.93%2044%209.43%2048%208.90%2052%208.44%2056%208.19%2060%208.58%2064%208.86%2068%208.93%2072%208.97%2076%209.11%2080%209.42%2084%209.93%2088%2010.56%2092%2010.96%2096%2011.03%20100%2010.78%20104%2010.21%20108%209.32%20112%208.10%20116%206.31%20120%204.24%20124%202.64%20128%201.67%20132%201.06%20136%200.69%20140%200.47%20144%200.34%20148%200.28%20152%200.25%20156%200.26%20160%200.28L160%2026.28%20156%2025.30%20152%2024.35%20148%2023.38%20144%2022.31%20140%2021.15%20136%2020.05%20132%2019.21%20128%2018.86%20124%2019.17%20120%2020.37%20116%2022.32%20112%2024.09%20108%2025.28%20104%2026.16%20100%2026.80%2096%2027.21%2092%2027.40%2088%2027.38%2084%2027.15%2080%2026.71%2076%2026.07%2072%2025.21%2068%2024.12%2064%2022.82%2060%2021.20%2056%2019.50%2052%2018.61%2048%2018.17%2044%2018.09%2040%2018.23%2036%2018.51%2032%2018.71%2028%2018.64%2024%2018.36%2020%2017.93%2016%2017.47%2012%2017.11%208%2017.04%204%2017.48%200%2018.75Z%3BM0%2012.03%204%2010.59%208%209.77%2012%209.45%2016%209.52%2020%209.87%2024%2010.33%2028%2010.69%2032%2010.80%2036%2010.60%2040%2010.10%2044%209.38%2048%208.58%2052%207.79%2056%207.10%2060%207.31%2064%207.64%2068%207.78%2072%207.91%2076%208.15%2080%208.58%2084%209.21%2088%209.99%2092%2010.53%2096%2010.79%20100%2010.75%20104%2010.42%20108%209.84%20112%209.00%20116%207.59%20120%205.48%20124%203.79%20128%202.56%20132%201.75%20136%201.20%20140%200.84%20144%200.61%20148%200.47%20152%200.36%20156%200.29%20160%200.26L160%2026.26%20156%2025.34%20152%2024.46%20148%2023.57%20144%2022.57%20140%2021.52%20136%2020.56%20132%2019.90%20128%2019.75%20124%2020.32%20120%2021.62%20116%2023.60%20112%2024.99%20108%2025.79%20104%2026.38%20100%2026.76%2096%2026.97%2092%2026.98%2088%2026.80%2084%2026.43%2080%2025.87%2076%2025.11%2072%2024.15%2068%2022.98%2064%2021.59%2060%2019.93%2056%2018.42%2052%2017.96%2048%2017.85%2044%2018.03%2040%2018.40%2036%2018.87%2032%2019.23%2028%2019.31%2024%2019.16%2020%2018.85%2016%2018.49%2012%2018.23%208%2018.23%204%2018.74%200%2020.03Z%3BM0%2012.50%204%2011.28%208%2010.59%2012%2010.34%2016%2010.45%2020%2010.81%2024%2011.25%2028%2011.58%2032%2011.63%2036%2011.34%2040%2010.74%2044%209.87%2048%208.89%2052%207.85%2056%206.80%2060%206.69%2064%206.86%2068%206.91%2072%206.99%2076%207.21%2080%207.65%2084%208.31%2088%209.14%2092%209.76%2096%2010.11%20100%2010.19%20104%2010.04%20108%209.68%20112%209.16%20116%208.12%20120%206.21%20124%204.62%20128%203.31%20132%202.39%20136%201.74%20140%201.29%20144%200.98%20148%200.78%20152%200.62%20156%200.48%20160%200.35L160%2026.35%20156%2025.52%20152%2024.72%20148%2023.88%20144%2022.94%20140%2021.97%20136%2021.10%20132%2020.54%20128%2020.50%20124%2021.14%20120%2022.34%20116%2024.13%20112%2025.15%20108%2025.64%20104%2025.99%20100%2026.21%2096%2026.28%2092%2026.20%2088%2025.95%2084%2025.53%2080%2024.94%2076%2024.18%2072%2023.23%2068%2022.10%2064%2020.82%2060%2019.31%2056%2018.12%2052%2018.01%2048%2018.16%2044%2018.53%2040%2019.04%2036%2019.62%2032%2020.06%2028%2020.19%2024%2020.08%2020%2019.78%2016%2019.42%2012%2019.12%208%2019.05%204%2019.43%200%2020.50Z%3BM0%2012.03%204%2011.22%208%2010.82%2012%2010.77%2016%2011.04%2020%2011.52%2024%2012.05%2028%2012.44%2032%2012.54%2036%2012.27%2040%2011.67%2044%2010.78%2048%209.74%2052%208.59%2056%207.37%2060%206.89%2064%206.74%2068%206.55%2072%206.45%2076%206.55%2080%206.88%2084%207.47%2088%208.24%2092%208.83%2096%209.17%20100%209.27%20104%209.16%20108%208.89%20112%208.51%20116%207.77%20120%206.22%20124%204.89%20128%203.70%20132%202.82%20136%202.17%20140%201.69%20144%201.36%20148%201.13%20152%200.95%20156%200.76%20160%200.55L160%2026.55%20156%2025.81%20152%2025.05%20148%2024.23%20144%2023.32%20140%2022.37%20136%2021.53%20132%2020.97%20128%2020.89%20124%2021.41%20120%2022.36%20116%2023.78%20112%2024.50%20108%2024.84%20104%2025.11%20100%2025.29%2096%2025.35%2092%2025.27%2088%2025.05%2084%2024.69%2080%2024.17%2076%2023.51%2072%2022.70%2068%2021.74%2064%2020.69%2060%2019.51%2056%2018.68%2052%2018.76%2048%2019.01%2044%2019.44%2040%2019.97%2036%2020.55%2032%2020.97%2028%2021.06%2024%2020.88%2020%2020.49%2016%2020.01%2012%2019.55%208%2019.27%204%2019.36%200%2020.03Z%3BM0%2010.75%204%2010.42%208%2010.38%2012%2010.63%2016%2011.13%2020%2011.81%2024%2012.51%2028%2013.05%2032%2013.28%2036%2013.15%2040%2012.66%2044%2011.87%2048%2010.91%2052%209.83%2056%208.64%2060%207.86%2064%207.30%2068%206.79%2072%206.44%2076%206.33%2080%206.48%2084%206.91%2088%207.54%2092%208.00%2096%208.23%20100%208.22%20104%208.02%20108%207.67%20112%207.25%20116%206.62%20120%205.53%20124%204.54%20128%203.63%20132%202.92%20136%202.36%20140%201.93%20144%201.63%20148%201.43%20152%201.28%20156%201.07%20160%200.78L160%2026.78%20156%2026.12%20152%2025.38%20148%2024.53%20144%2023.59%20140%2022.61%20136%2021.72%20132%2021.07%20128%2020.82%20124%2021.06%20120%2021.66%20116%2022.63%20112%2023.24%20108%2023.63%20104%2023.97%20100%2024.24%2096%2024.40%2092%2024.45%2088%2024.35%2084%2024.13%2080%2023.77%2076%2023.29%2072%2022.69%2068%2021.99%2064%2021.25%2060%2020.48%2056%2019.96%2052%2019.99%2048%2020.18%2044%2020.52%2040%2020.96%2036%2021.42%2032%2021.72%2028%2021.67%2024%2021.34%2020%2020.78%2016%2020.10%2012%2019.41%208%2018.84%204%2018.56%200%2018.75Z%3BM0%209.00%204%209.10%208%209.41%2012%209.94%2016%2010.70%2020%2011.60%2024%2012.51%2028%2013.25%2032%2013.67%2036%2013.72%2040%2013.42%2044%2012.83%2048%2012.08%2052%2011.22%2056%2010.29%2060%209.33%2064%208.40%2068%207.58%2072%206.97%2076%206.61%2080%206.55%2084%206.78%2088%207.22%2092%207.49%2096%207.53%20100%207.33%20104%206.93%20108%206.37%20112%205.70%20116%204.99%20120%204.30%20124%203.67%20128%203.12%20132%202.66%20136%202.27%20140%201.96%20144%201.74%20148%201.60%20152%201.50%20156%201.32%20160%201.00L160%2027.00%20156%2026.36%20152%2025.60%20148%2024.70%20144%2023.70%20140%2022.64%20136%2021.63%20132%2020.81%20128%2020.31%20124%2020.19%20120%2020.43%20116%2021.00%20112%2021.69%20108%2022.32%20104%2022.88%20100%2023.35%2096%2023.71%2092%2023.94%2088%2024.04%2084%2024.00%2080%2023.84%2076%2023.58%2072%2023.21%2068%2022.78%2064%2022.35%2060%2021.95%2056%2021.61%2052%2021.39%2048%2021.35%2044%2021.49%2040%2021.72%2036%2022.00%2032%2022.11%2028%2021.87%2024%2021.34%2020%2020.58%2016%2019.67%2012%2018.72%208%2017.86%204%2017.24%200%2017.00Z%22%2F%3E%3C%2Fpath%3E%3C%2Fsvg%3E"); --mtp-wave-columns: 9.00 17.00 9.10 17.24 9.41 17.86 9.94 18.72 10.70 19.67 11.60 20.58 12.51 21.34 13.25 21.87 13.67 22.11 13.72 22.00 13.42 21.72 12.83 21.49 12.08 21.35 11.22 21.39 10.29 21.61 9.33 21.95 8.40 22.35 7.58 22.78 6.97 23.21 6.61 23.58 6.55 23.84 6.78 24.00 7.22 24.04 7.49 23.94 7.53 23.71 7.33 23.35 6.93 22.88 6.37 22.32 5.70 21.69 4.99 21.00 4.30 20.43 3.67 20.19 3.12 20.31 2.66 20.81 2.27 21.63 1.96 22.64 1.74 23.70 1.60 24.70 1.50 25.60 1.32 26.36 1.00 27.00; }
+}

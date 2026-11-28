@@ -21,11 +21,14 @@
       ...currentId !== void 0 && { currentId }
     };
   }
-  function signalBars(model) {
-    if (model.stops.length === 0) return 0;
-    if (model.extreme) return 4;
-    if (model.currentIndex < 0 || model.stops.length === 1) return 1;
-    return 1 + Math.round(model.currentIndex / (model.stops.length - 1) * 3);
+  function signalBars(model, index = model.currentIndex) {
+    if (model.triggerLabel && model.extreme) return 4;
+    if (model.stops.length === 0) return model.autoOption ? 1 : 0;
+    const id = model.stops[index]?.id;
+    if (!id || id === "off" || id === "none") return 1;
+    if (isExtremeId(id)) return 4;
+    if (model.stops.length === 1) return 1;
+    return 1 + Math.round(index / (model.stops.length - 1) * 3);
   }
 
   // src/adapters/types.ts
@@ -33,6 +36,28 @@
   var ownSelector = '[data-mtp-owned], [data-cx-web-ext-mount="model-tier-picker"]';
   function nativeChildren(parent) {
     return Array.from(parent.children).filter((child) => !child.matches(ownSelector));
+  }
+  function isWebModelButton(button2) {
+    const aria = button2.getAttribute("aria-label") ?? "";
+    if (/^(?:Select model(?:$|, current )|选择模型(?:$|，当前 ))/.test(aria)) return true;
+    const parts = nativeChildren(button2);
+    const model = parts[1]?.textContent;
+    const effort = parts.length === 4 ? parts[2]?.textContent : void 0;
+    return !!model && parts[0]?.matches("svg") && parts[1]?.matches("span") && parts.at(-1)?.matches("svg") && (parts.length === 3 || parts.length === 4 && parts[2]?.matches("span")) && button2.getAttribute("title") === (effort ? model + " \xB7 " + effort : model) && aria.includes(model) && (!effort || aria.includes(effort));
+  }
+  function isSessionRow(row, session) {
+    if (!row?.matches('[role="treeitem"]')) return false;
+    const key = row.getAttribute("data-row-key");
+    if (key === "session:" + session || key === "recent:" + session) return true;
+    const group = row.closest("[data-sidebar-group]")?.getAttribute("data-sidebar-group");
+    return !!group && key === "linked:" + group + ":" + session;
+  }
+  function sessionRows(session) {
+    const id = CSS.escape(session);
+    const candidates = document.querySelectorAll(
+      `[data-row-key="session:${id}"], [data-row-key="recent:${id}"], [data-row-key^="linked:"][data-row-key$=":${id}"]`
+    );
+    return Array.from(candidates).filter((row) => isSessionRow(row, session));
   }
 
   // src/adapters/desktop-codexhost.ts
@@ -45,7 +70,9 @@
     return trigger.disabled || trigger.getAttribute("aria-busy") === "true";
   }
   function select(button2, menu, trigger) {
-    if (button2 && menu.isConnected && menu.contains(button2) && trigger.isConnected && !isBusy(trigger) && !button2.disabled && button2.getAttribute("aria-checked") === "false") button2.click();
+    if (!button2 || !menu.isConnected || !menu.contains(button2) || !trigger.isConnected || isBusy(trigger) || button2.disabled || button2.getAttribute("aria-disabled") === "true" || button2.getAttribute("aria-checked") !== "false") return false;
+    button2.click();
+    return true;
   }
   function readControl(root, warn) {
     if (root.hidden || root.style.display === "none" || !root.hasAttribute("data-catalog-signature")) return;
@@ -81,7 +108,7 @@
       const nativeLabel = text?.textContent?.trim();
       const checked = child.getAttribute("aria-checked");
       if (!id || !text?.matches("span") || !nativeLabel || tierButtons.has(id) || checked !== "true" && checked !== "false") return invalid();
-      const option = { id, nativeLabel };
+      const option = { id, nativeLabel, ...(child.disabled || child.getAttribute("aria-disabled") === "true") && { disabled: true } };
       if (checked === "true") {
         if (selected) return invalid();
         selected = option;
@@ -137,7 +164,14 @@
       tiers: normalizeTiers(options, selected?.id),
       busy: isBusy(trigger),
       ...open && { sliderParent: main, focusFrom: [trigger, main, openModels, ...tierButtons.values()] },
-      selectTier: (id) => select(tierButtons.get(id), main, trigger),
+      selectTier(id) {
+        const submitted = select(tierButtons.get(id), main, trigger);
+        if (submitted && open && main.isConnected && root.isConnected && root.style.display !== "none" && !main.matches(":popover-open") && document.activeElement === trigger) {
+          if (trigger.disabled) main.showPopover?.();
+          else trigger.click();
+          if (main.matches(":popover-open")) main.querySelector(".mtp-track, .mtp-auto, .mtp-static")?.focus({ preventScroll: true });
+        }
+      },
       selectModel: (id) => select(modelButtons.get(id), models, trigger)
     };
   }
@@ -308,13 +342,202 @@
   function shortLabel(option, locale) {
     return lookup(option.id)?.[locale === "zh-CN" ? 0 : 1] ?? option.nativeLabel;
   }
-  function description(option, index, count, locale) {
-    const zh = locale === "zh-CN";
-    const known = lookup(option.id);
-    if (known) return known[zh ? 2 : 3];
-    if (index === 0) return zh ? "\u8F83\u8F7B\u7684\u601D\u8003\uFF0C\u54CD\u5E94\u66F4\u5FEB\u3002" : "Lighter thinking for faster replies.";
-    if (index === count - 1) return zh ? "\u8BE5\u6A21\u578B\u7684\u6700\u9AD8\u6863\u4F4D\uFF0C\u8017\u65F6\u4E0E\u989D\u5EA6\u6D88\u8017\u66F4\u9AD8\u3002" : "This model\u2019s highest effort costs more time and usage.";
-    return zh ? "\u4ECB\u4E8E\u524D\u540E\u4E24\u6863\u4E4B\u95F4\u7684\u601D\u8003\u6DF1\u5EA6\u3002" : "Thinking depth between the neighboring levels.";
+  function badgeLabel(id, option, hostCaption) {
+    const caption = hostCaption ?? (option && !lookup(option.id) ? option.nativeLabel : id?.toLowerCase() ?? "");
+    return caption.charAt(0).toUpperCase() + caption.slice(1);
+  }
+  function description(option, locale) {
+    return lookup(option.id)?.[locale === "zh-CN" ? 2 : 3] ?? "";
+  }
+
+  // src/core/trigger-badge.ts
+  function applyTierTone(el, model, id, index) {
+    let tone = "unknown";
+    let level = 0;
+    const extreme = model.triggerLabel ? model.extreme : index >= 0 && id !== void 0 && isExtremeId(id);
+    if (model.triggerLabel) {
+      tone = extreme ? "tier" : "unranked";
+      level = extreme ? 1 : 0;
+    } else if (model.autoOption && id === model.autoOption.id) tone = "auto";
+    else if (index >= 0) {
+      if (id === "off" || id === "none") tone = "off";
+      else {
+        tone = "tier";
+        level = model.stops.length === 1 ? 0.5 : index / (model.stops.length - 1);
+      }
+    }
+    if (el.dataset.extreme !== String(extreme)) el.dataset.extreme = String(extreme);
+    if (el.dataset.tone !== tone) el.dataset.tone = tone;
+    if (el.style.getPropertyValue("--mtp-tier-level") !== String(level)) el.style.setProperty("--mtp-tier-level", String(level));
+  }
+  function createTriggerBadge(initial) {
+    const signal = document.createElement("span");
+    signal.className = "mtp-signal";
+    signal.setAttribute("aria-hidden", "true");
+    const bars = Array.from({ length: 4 }, () => document.createElement("i"));
+    signal.append(...bars);
+    const badge = document.createElement("span");
+    badge.className = "mtp-trigger-badge";
+    let renderedBars = -1;
+    function update(model, previewId = model.currentId) {
+      const index = previewId === model.currentId ? model.currentIndex : model.stops.findIndex((option) => option.id === previewId);
+      applyTierTone(signal, model, previewId, index);
+      applyTierTone(badge, model, model.currentId, model.currentIndex);
+      const count = signalBars(model, index);
+      const hideSignal = count === 0 && !model.triggerLabel;
+      if (signal.hidden !== hideSignal) signal.hidden = hideSignal;
+      if (count !== renderedBars) {
+        bars.forEach((bar, i) => {
+          bar.dataset.lit = String(i < count);
+        });
+        renderedBars = count;
+      }
+      const confirmed = model.stops[model.currentIndex] ?? (model.autoOption?.id === model.currentId ? model.autoOption : void 0);
+      const caption = badgeLabel(model.currentId, confirmed, model.triggerLabel);
+      const hidden = !model.triggerLabel && (!caption || model.stops.length === 0 && !model.autoOption);
+      if (badge.hidden !== hidden) badge.hidden = hidden;
+      const pill = badge.dataset.tone === "tier" || badge.dataset.tone === "auto";
+      const label = hidden ? "" : model.triggerLabel || pill ? caption : `\xB7 ${caption}`;
+      if (badge.textContent !== label) badge.textContent = label;
+    }
+    update(initial);
+    return { signal, badge, update, destroy() {
+      signal.remove();
+      badge.remove();
+    } };
+  }
+
+  // src/core/drag-wave.ts
+  var ns = "http://www.w3.org/2000/svg";
+  var wavelength = 144;
+  var nextClip = 0;
+  function createDragWave(fill, signal) {
+    const material = document.createElement("span");
+    material.className = "mtp-drag-material";
+    material.setAttribute("aria-hidden", "true");
+    material.style.opacity = "var(--mtp-drag-blend, 0)";
+    const spectrum = document.createElement("span");
+    spectrum.className = "mtp-spectrum";
+    material.append(spectrum);
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", "0");
+    svg.setAttribute("height", "0");
+    svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
+    const defs = document.createElementNS(ns, "defs");
+    const clip = document.createElementNS(ns, "clipPath");
+    clip.id = "mtp-drag-" + ++nextClip;
+    clip.setAttribute("clipPathUnits", "userSpaceOnUse");
+    const path = document.createElementNS(ns, "path");
+    clip.append(path);
+    defs.append(clip);
+    svg.append(defs);
+    fill.append(material, svg);
+    fill.style.setProperty("--mtp-drag-clip", `url(#${clip.id})`);
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let edges = [];
+    let lastX;
+    let inset = 0, width = 0, phase = 0, lead = 0;
+    let drawnWidth = -1, drawnPhase = NaN;
+    let inputTime = 0, paintTime = 0, blend = 0;
+    let frame;
+    let snap;
+    function rest() {
+      if (frame !== void 0) cancelAnimationFrame(frame);
+      frame = void 0;
+      snap?.disconnect();
+      snap = void 0;
+      delete fill.dataset.waveDrag;
+      fill.style.removeProperty("--mtp-drag-blend");
+      blend = 0;
+      lead = 0;
+    }
+    function cancel() {
+      lastX = void 0;
+      rest();
+    }
+    signal.addEventListener("abort", cancel, { once: true });
+    reduced?.addEventListener("change", cancel, { signal });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) cancel();
+    }, { signal });
+    function outline(phasePx) {
+      if (width === drawnWidth && phasePx === drawnPhase) return;
+      drawnWidth = width;
+      drawnPhase = phasePx;
+      const upper = [], lower = [];
+      for (let i = 0; i < edges.length; i += 2) {
+        const x = width * i / (edges.length - 2);
+        const top = edges[i], bottom = edges[i + 1];
+        const room = Math.min(3.5, top - 0.25, 27.75 - bottom);
+        const dy = room * Math.sin((x - phasePx) * 2 * Math.PI / wavelength);
+        const horizontal = x.toFixed(2) + " ";
+        upper.push(horizontal + (top + dy).toFixed(2));
+        lower.push(horizontal + (bottom + dy).toFixed(2));
+      }
+      path.setAttribute("d", "M" + upper.join(" ") + "L" + lower.reverse().join(" ") + "Z");
+    }
+    function paint(now) {
+      frame = void 0;
+      if (!fill.isConnected || document.hidden || reduced?.matches) {
+        cancel();
+        return;
+      }
+      const age = Math.max(0, now - inputTime);
+      const dt = Math.max(0, now - paintTime);
+      paintTime = now;
+      const moving = lastX !== void 0 && age < 90;
+      blend = moving ? Math.min(1, blend + dt / 70) : Math.max(0, blend - dt / 165);
+      if (!moving && blend === 0) {
+        rest();
+        return;
+      }
+      const pause = Math.max(0, age - 65);
+      outline(phase + lead * Math.exp(-pause / 85) + pause * wavelength / 2800);
+      if (!fill.hasAttribute("data-wave-drag")) fill.dataset.waveDrag = "";
+      const opacity = blend.toFixed(3);
+      if (fill.style.getPropertyValue("--mtp-drag-blend") !== opacity) fill.style.setProperty("--mtp-drag-blend", opacity);
+      frame = requestAnimationFrame(paint);
+    }
+    function begin(x, rail) {
+      if (signal.aborted || reduced?.matches || document.hidden) return;
+      if (!edges.length) {
+        const raw = getComputedStyle(fill).getPropertyValue("--mtp-wave-columns").trim();
+        const values = raw.split(/\s+/).map(Number);
+        if (values.length < 4 || values.length % 2 || !values.every(Number.isFinite)) return;
+        edges = values;
+      }
+      snap?.disconnect();
+      snap = void 0;
+      inset = Math.max(0, rail.left - fill.getBoundingClientRect().left);
+      lastX = x;
+      inputTime = performance.now();
+    }
+    function move(x) {
+      if (lastX === void 0 || x === lastX) return;
+      const dx = x - lastX;
+      const now = performance.now();
+      if (frame === void 0) {
+        phase = now * wavelength / 2800;
+        paintTime = now;
+        frame = requestAnimationFrame(paint);
+      }
+      const memory = Math.sign(lead) === Math.sign(dx) ? Math.exp(-(now - inputTime) / 90) : 0;
+      lead = Math.min(11, Math.max(-11, lead * memory + dx * 0.18));
+      phase += dx * 0.8;
+      width = inset + x;
+      lastX = x;
+      inputTime = now;
+    }
+    function end() {
+      lastX = void 0;
+      if (frame === void 0 || snap || typeof ResizeObserver === "undefined") return;
+      snap = new ResizeObserver((entries) => {
+        if (entries[0]) width = entries[0].contentRect.width;
+      });
+      snap.observe(fill);
+    }
+    return { begin, move, end, cancel };
   }
 
   // src/core/slider.ts
@@ -330,6 +553,17 @@
   }
   function sameOptions(a, b) {
     return a.autoOption?.id === b.autoOption?.id && a.autoOption?.nativeLabel === b.autoOption?.nativeLabel && a.stops.length === b.stops.length && a.stops.every((option, index) => option.id === b.stops[index]?.id && option.nativeLabel === b.stops[index]?.nativeLabel);
+  }
+  function detentPosition(fraction, width, stops) {
+    const interval = width / (stops - 1);
+    const center = Math.round(fraction * (stops - 1)) / (stops - 1);
+    const distance = (fraction - center) * width;
+    const radius = Math.min(12, interval * 0.28);
+    const hold = Math.min(3.5, radius * 0.38);
+    if (Math.abs(distance) >= radius) return fraction;
+    if (Math.abs(distance) <= hold) return center;
+    const t = (Math.abs(distance) - hold) / (radius - hold);
+    return center + (fraction - center) * t * t * (3 - 2 * t);
   }
   function createTierSlider(options) {
     const locale = options.locale ?? resolveLocale();
@@ -350,43 +584,38 @@
     track.setAttribute("aria-valuemin", "0");
     const rail = element("div", "rail");
     const fill = element("div", "fill");
+    fill.append(element("span", "spectrum"));
     const thumb = element("div", "thumb");
-    thumb.append(document.createElement("span"));
+    thumb.setAttribute("aria-hidden", "true");
+    thumb.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
     rail.append(fill, thumb);
     track.append(rail);
-    const ticks = element("div", "ticks");
     const details = element("div", "description");
+    const copyArea = element("div", "copy-area");
+    const copySize = element("div", "copy-size");
+    copySize.setAttribute("aria-hidden", "true");
+    copyArea.append(copySize, details);
     const listeners = new AbortController();
     const { signal } = listeners;
+    const dragWave = createDragWave(fill, signal);
     let model = options.model;
     let disabled = options.disabled ?? false;
     let previewId = model.currentId;
     let pointer;
+    let railBounds;
     let keyTimer;
     let pendingCommit;
     let ignorePointerClick = false;
     function locked() {
       return disabled || pendingCommit !== void 0;
     }
-    function measureTicks() {
-      if (!ticks.isConnected || ticks.clientWidth === 0) return;
-      const range = document.createRange();
-      let lastRight = -Infinity;
-      let staggered = false;
-      for (const tick of ticks.children) {
-        range.selectNodeContents(tick);
-        const text = range.getBoundingClientRect();
-        if (text.left < lastRight) {
-          staggered = true;
-          break;
-        }
-        lastRight = text.right;
-      }
-      if (ticks.dataset.staggered !== String(staggered)) ticks.dataset.staggered = String(staggered);
+    function invalidateRailBounds() {
+      railBounds = void 0;
     }
-    const resize = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(measureTicks);
-    resize?.observe(ticks);
-    document.fonts?.addEventListener("loadingdone", measureTicks, { signal });
+    const resize = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(invalidateRailBounds);
+    resize?.observe(rail);
+    window.addEventListener("scroll", invalidateRailBounds, { capture: true, passive: true, signal });
+    window.addEventListener("resize", invalidateRailBounds, { passive: true, signal });
     function buildStops() {
       const count = model.stops.length;
       el.hidden = !count && !model.autoOption;
@@ -396,56 +625,64 @@
         single.textContent = shortLabel(model.stops[0], locale);
         parts.push(single);
       } else if (count > 1) {
-        ticks.replaceChildren(...model.stops.map((option, index) => {
-          const tick = button("tick");
-          tick.dataset.index = String(index);
-          tick.style.setProperty("--mtp-tick", String(index));
-          tick.dataset.extreme = String(isExtremeId(option.id));
-          tick.tabIndex = -1;
-          tick.textContent = tick.title = shortLabel(option, locale);
-          return tick;
-        }));
-        ticks.setAttribute("aria-hidden", "true");
         track.setAttribute("aria-valuemax", String(count - 1));
-        parts.push(track, ticks);
+        parts.push(track);
       }
       el.style.setProperty("--mtp-stops", String(count));
-      el.replaceChildren(...parts, details);
+      const choices = model.autoOption ? [...model.stops, model.autoOption] : model.stops;
+      const descriptions = new Set(choices.map((option) => description(option, locale)).filter(Boolean));
+      copyArea.hidden = descriptions.size === 0;
+      copySize.replaceChildren(...Array.from(descriptions, (text) => {
+        const sample = document.createElement("span");
+        sample.textContent = text;
+        return sample;
+      }));
+      el.replaceChildren(...parts, copyArea);
     }
     function paint() {
-      const count = model.stops.length;
       const index = model.stops.findIndex((option2) => option2.id === previewId);
       const selectedAuto = !!model.autoOption && model.autoOption.id === previewId;
       const option = selectedAuto ? model.autoOption : model.stops[index];
       const neutralText = zh ? "\u672A\u9009\u62E9\u6863\u4F4D" : "No tier selected";
       const label = option ? shortLabel(option, locale) : previewId || neutralText;
-      const text = option ? description(option, index, count, locale) : "";
-      badge.textContent = previewId?.toLowerCase() ?? "";
+      const text = option ? description(option, locale) : "";
+      badge.textContent = badgeLabel(previewId, option);
       badge.hidden = !previewId;
       details.textContent = text;
       details.hidden = !text;
-      el.dataset.extreme = String(index >= 0 && isExtremeId(option.id));
+      applyTierTone(el, model, previewId, index);
       el.dataset.neutral = String(index < 0);
-      el.style.setProperty("--mtp-progress", `${count > 1 ? Math.max(index, 0) / (count - 1) * 100 : 0}%`);
+      el.dataset.pending = String(pendingCommit !== void 0);
       auto.setAttribute("aria-pressed", String(selectedAuto));
-      auto.disabled = locked();
+      auto.disabled = locked() || !!model.autoOption?.disabled;
       single.setAttribute("aria-pressed", String(index === 0));
-      single.disabled = locked() || !model.autoOption;
+      single.disabled = locked() || index === 0 || !!model.stops[0]?.disabled;
       if (index < 0) track.removeAttribute("aria-valuenow");
       else track.setAttribute("aria-valuenow", String(index));
-      track.setAttribute("aria-valuetext", text ? `${label}${zh ? "\uFF1A" : ": "}${text}` : label);
+      track.setAttribute("aria-valuetext", text && text !== label ? `${label}${zh ? "\uFF1A" : ": "}${text}` : label);
       track.setAttribute("aria-disabled", String(locked()));
-      for (const tick of ticks.querySelectorAll("button")) {
-        tick.dataset.current = String(Number(tick.dataset.index) === index);
-        tick.disabled = locked();
-      }
-      measureTicks();
     }
-    function preview(id = model.currentId) {
-      if (previewId === id) return;
+    function positionThumb(fraction) {
+      if (fraction === void 0) {
+        const index = model.stops.findIndex((option) => option.id === previewId);
+        fraction = Math.max(0, index) / Math.max(1, model.stops.length - 1);
+      }
+      el.style.setProperty("--mtp-progress", `${fraction * 100}%`);
+    }
+    function preview(id = model.currentId, fraction) {
+      const changed = previewId !== id;
       previewId = id;
+      positionThumb(fraction);
+      if (!changed) return;
       paint();
-      if (id !== void 0) options.onPreview?.(id);
+      options.onPreview?.(id);
+    }
+    function showNativeValue() {
+      const changed = previewId !== model.currentId;
+      previewId = model.currentId;
+      positionThumb();
+      paint();
+      if (changed) options.onPreview?.(previewId);
     }
     function clearKeyTimer() {
       clearTimeout(keyTimer);
@@ -454,27 +691,53 @@
     function commit(id) {
       clearKeyTimer();
       if (locked() || id === void 0) return;
+      const target = model.autoOption?.id === id ? model.autoOption : model.stops.find((option) => option.id === id);
+      if (!target || target.disabled) {
+        preview(model.currentId);
+        return;
+      }
       preview(id);
       if (id === model.currentId) return;
-      const timeout = setTimeout(() => update(model), 2500);
+      function rollback() {
+        clearTimeout(pendingCommit);
+        pendingCommit = void 0;
+        dragWave.cancel();
+        showNativeValue();
+      }
+      const timeout = setTimeout(rollback, 2500);
       pendingCommit = timeout;
       paint();
       try {
         options.onCommit(id);
       } catch (error) {
-        if (pendingCommit === timeout) update(model);
+        if (pendingCommit === timeout) rollback();
         throw error;
       }
     }
     function atPointer(event) {
-      const { left, width } = rail.getBoundingClientRect();
+      const bounds = railBounds ?? rail.getBoundingClientRect();
+      if (pointer !== void 0) railBounds = bounds;
+      const { left, width } = bounds;
       if (width <= 0) return;
-      const fraction = Math.min(1, Math.max(0, (event.clientX - left) / width));
-      return model.stops[Math.round(fraction * (model.stops.length - 1))]?.id;
+      return Math.min(1, Math.max(0, (event.clientX - left) / width));
+    }
+    function nearestStop(fraction) {
+      return model.stops[Math.round(fraction * (model.stops.length - 1))];
+    }
+    function followPointer(event) {
+      const fraction = atPointer(event);
+      if (fraction === void 0 || !railBounds) return;
+      const x = fraction * railBounds.width;
+      if (event.type === "pointerdown") dragWave.begin(x, railBounds);
+      else dragWave.move(x);
+      const stop = nearestStop(fraction);
+      const display = stop?.disabled ? fraction : detentPosition(fraction, railBounds.width, model.stops.length);
+      preview(stop?.id, display);
     }
     function release() {
       const id = pointer;
       pointer = void 0;
+      railBounds = void 0;
       delete el.dataset.dragging;
       if (id !== void 0 && track.hasPointerCapture?.(id)) track.releasePointerCapture(id);
     }
@@ -487,40 +750,53 @@
       ignorePointerClick = false;
       track.setPointerCapture?.(pointer);
       el.dataset.dragging = "true";
-      const id = atPointer(event);
-      if (id !== void 0) preview(id);
+      followPointer(event);
     }, { signal });
     track.addEventListener("pointermove", (event) => {
       if (pointer !== event.pointerId) return;
-      const id = atPointer(event);
-      if (id !== void 0) preview(id);
+      followPointer(event);
     }, { signal });
     track.addEventListener("pointerup", (event) => {
       if (pointer !== event.pointerId) return;
-      const id = atPointer(event) ?? previewId;
+      const fraction = atPointer(event);
+      const id = fraction === void 0 ? previewId : nearestStop(fraction)?.id;
       ignorePointerClick = true;
+      if (fraction !== void 0 && railBounds) dragWave.move(fraction * railBounds.width);
+      dragWave.end();
       release();
       commit(id);
     }, { signal });
-    function cancelPointer(event) {
-      if (pointer !== event.pointerId) return;
-      ignorePointerClick = true;
-      release();
+    function cancelGesture() {
+      if (pointer === void 0 && keyTimer === void 0) return;
+      dragWave.cancel();
+      if (pointer !== void 0) {
+        ignorePointerClick = true;
+        release();
+      }
+      clearKeyTimer();
       preview(model.currentId);
+    }
+    function cancelPointer(event) {
+      if (pointer === event.pointerId) cancelGesture();
     }
     track.addEventListener("pointercancel", cancelPointer, { signal });
     track.addEventListener("lostpointercapture", cancelPointer, { signal });
+    track.addEventListener("blur", cancelGesture, { signal });
+    window.addEventListener("blur", cancelGesture, { signal });
     track.addEventListener("click", (event) => {
-      if (!ignorePointerClick && pointer === void 0) commit(atPointer(event));
+      if (!ignorePointerClick && pointer === void 0 && !locked()) {
+        const fraction = atPointer(event);
+        if (fraction !== void 0) commit(nearestStop(fraction)?.id);
+      }
       ignorePointerClick = false;
-    }, { signal });
-    ticks.addEventListener("click", (event) => {
-      const tick = event.target instanceof Element && event.target.closest("button");
-      if (tick) commit(model.stops[Number(tick.dataset.index)]?.id);
     }, { signal });
     auto.addEventListener("click", () => commit(model.autoOption?.id), { signal });
     single.addEventListener("click", () => commit(model.stops[0]?.id), { signal });
     track.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        cancelGesture();
+        return;
+      }
       if (locked() || pointer !== void 0) return;
       let index = model.stops.findIndex((option) => option.id === previewId);
       switch (event.key) {
@@ -544,11 +820,6 @@
           event.stopPropagation();
           commit(previewId);
           return;
-        case "Escape":
-          clearKeyTimer();
-          preview(model.currentId);
-          return;
-        // The native menu handles dismissal.
         default:
           return;
       }
@@ -561,7 +832,13 @@
     }, { signal });
     function update(next, busy = disabled) {
       const changed = !sameOptions(model, next);
-      if (signal.aborted || pendingCommit === void 0 && !changed && model.currentId === next.currentId && busy === disabled) return;
+      const availabilityChanged = model.autoOption?.disabled !== next.autoOption?.disabled || model.stops.some((option, i) => option.disabled !== next.stops[i]?.disabled);
+      if (signal.aborted || pendingCommit === void 0 && !changed && !availabilityChanged && model.currentId === next.currentId && busy === disabled) return;
+      if (pendingCommit !== void 0 && !changed && busy && model.currentId === next.currentId) {
+        disabled = true;
+        return;
+      }
+      if (changed || pointer !== void 0 || next.currentId !== previewId) dragWave.cancel();
       clearTimeout(pendingCommit);
       pendingCommit = void 0;
       clearKeyTimer();
@@ -569,16 +846,18 @@
       release();
       model = next;
       disabled = busy;
-      previewId = next.currentId;
       if (changed) buildStops();
-      paint();
+      showNativeValue();
     }
     buildStops();
-    paint();
+    showNativeValue();
     return {
       el,
       update,
-      layout: measureTicks,
+      invalidateRailBounds,
+      get previewId() {
+        return previewId;
+      },
       destroy() {
         listeners.abort();
         resize?.disconnect();
@@ -591,42 +870,6 @@
     };
   }
 
-  // src/core/trigger-badge.ts
-  function createTriggerBadge(initial) {
-    const signal = document.createElement("span");
-    signal.className = "mtp-signal";
-    signal.setAttribute("aria-hidden", "true");
-    const bars = Array.from({ length: 4 }, () => document.createElement("i"));
-    signal.append(...bars);
-    const badge = document.createElement("span");
-    badge.className = "mtp-trigger-badge";
-    let renderedBars = -1;
-    function update(model) {
-      const count = signalBars(model);
-      if (count !== renderedBars) {
-        signal.hidden = count === 0;
-        bars.forEach((bar, i) => {
-          bar.dataset.lit = String(i < count);
-        });
-        renderedBars = count;
-      }
-      const extreme = String(model.extreme);
-      if (badge.dataset.extreme !== extreme) {
-        signal.dataset.extreme = badge.dataset.extreme = extreme;
-      }
-      const id = model.currentId?.toLowerCase() ?? "";
-      const hidden = !id || model.stops.length === 0 && !model.autoOption;
-      if (badge.hidden !== hidden) badge.hidden = hidden;
-      const label = hidden ? "" : model.extreme ? id : `\xB7 ${id}`;
-      if (badge.textContent !== label) badge.textContent = label;
-    }
-    update(initial);
-    return { signal, badge, update, destroy() {
-      signal.remove();
-      badge.remove();
-    } };
-  }
-
   // src/adapters/mutations.ts
   var aControl = "[data-codexhost-model-control], [data-codexhost-agent-control]";
   var bTrigger = 'button[data-composer-navigation-target="reasoning"]';
@@ -635,18 +878,18 @@
   var discovery = {
     A: aControl + ', [id$="-model-menu"], [id$="-model-submenu"]',
     B: bTrigger,
-    C: cCard + ", " + modelPortal + ', [data-harness-id], [data-row-key^="session:"]'
+    C: cCard + ", " + modelPortal + ', [data-harness-id], [data-row-key^="session:"], [data-row-key^="recent:"], [data-row-key^="linked:"]'
   };
   var cToggle = 'button[aria-haspopup="menu"]';
   var modelLabel = /^(?:Select model(?:$|, current )|选择模型(?:$|，当前 ))/;
   var harnessLabel = /^(?:Select Harness(?:$|, current )|选择 Harness(?:$|，当前 ))/;
   var cardAttrs = ["aria-haspopup", "aria-label"];
-  var identityAttrs = ["data-harness-id", "data-row-key", "data-conversation-session", "role"];
+  var identityAttrs = ["data-harness-id", "data-row-key", "data-conversation-session", "data-sidebar-group", "role"];
   var triggerAttrs = ["aria-expanded", "aria-controls"];
   var anchorAttrs = {
     A: ["data-codexhost-model-control", "data-codexhost-agent-control", "id", "lang"],
     B: ["data-composer-navigation-target", "data-codex-composer-root"],
-    C: ["data-composer-card", "data-conversation-session", "data-harness-id", "data-row-key", "id", "lang"]
+    C: ["data-composer-card", "data-conversation-session", "data-harness-id", "data-row-key", "data-sidebar-group", "id", "lang"]
   };
   var pickerAttrs = [
     ...triggerAttrs,
@@ -700,8 +943,9 @@
             add(trigger, "picker");
             continue;
           }
-          if (!modelLabel.test(label)) continue;
+          if (!isWebModelButton(trigger)) continue;
           add(trigger, "picker");
+          add(trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]') ?? null, "picker");
           const portal = document.getElementById(trigger.getAttribute("aria-controls") ?? "");
           if (portal?.parentElement === document.body) add(portal, "picker");
         }
@@ -709,8 +953,9 @@
         add(session, "identity");
         const id = session?.getAttribute("data-conversation-session");
         if (!id) continue;
-        for (const row of document.querySelectorAll('[data-row-key="' + CSS.escape("session:" + id) + '"]')) {
+        for (const row of sessionRows(id)) {
           add(row, "identity");
+          if (row.getAttribute("data-row-key").startsWith("linked:")) add(row.closest("[data-sidebar-group]"), "identity");
           for (const icon of row.querySelectorAll("[data-harness-id]")) add(icon, "identity");
         }
       }
@@ -736,16 +981,16 @@
     if ((attr === "aria-controls" || cardAttrs.includes(attr)) && el.matches("button") && el.closest(cCard)) {
       const label = el.getAttribute("aria-label") ?? "";
       const old = attr === "aria-label" ? r.oldValue ?? "" : "";
-      return modelLabel.test(label) || harnessLabel.test(label) || modelLabel.test(old) || harnessLabel.test(old);
+      return roots.has(el) || isWebModelButton(el) || harnessLabel.test(label) || modelLabel.test(old) || harnessLabel.test(old);
     }
     if (attr === "data-harness-id" || attr === "data-row-key") {
       const row = el.closest("[data-row-key]");
       if (roots.has(el) || row && roots.has(row)) return true;
       if (attr !== "data-row-key") return false;
-      const key = el.getAttribute(attr);
-      for (const [node, scope] of roots) if (scope === "identity" && node.hasAttribute("data-conversation-session") && key === "session:" + node.getAttribute("data-conversation-session")) return true;
+      for (const [node, scope] of roots) if (scope === "identity" && node.hasAttribute("data-conversation-session") && isSessionRow(el, node.getAttribute("data-conversation-session"))) return true;
       return false;
     }
+    if (attr === "data-sidebar-group") return roots.has(el) || !!el.querySelector('[data-row-key^="linked:"]');
     return attr === "data-composer-card" || attr === "data-conversation-session" && (roots.has(el) || !!el.querySelector(cCard)) || attr === "id" && (el.id.endsWith("-menu") || r.oldValue?.endsWith("-menu"));
   }
   function inScope(roots, r, target) {
@@ -782,16 +1027,18 @@
           if (inScope(sub.roots, r, el) || sub.surface !== "B" && r.target === document.documentElement && r.attributeName === "lang") selected.push(r);
           if (!refresh && !el.closest(ownSelector) && mayChangeRoots(sub.surface, sub.roots, r, el)) refresh = true;
         }
+        const ready = sub.surface === "C" && selected.some((r) => r.attributeName === "aria-busy" && r.oldValue === "true" && r.target instanceof Element && r.target.parentElement === document.body && r.target.matches(modelPortal) && r.target.getAttribute("aria-busy") === "false");
         if (refresh) {
           const next = collect(sub.surface);
           if (next.size !== sub.roots.size || [...next].some(([el, kind]) => sub.roots.get(el) !== kind)) {
+            const opening = sub.surface === "C" && [...next].some(([el, kind]) => kind === "picker" && el.parentElement === document.body && el.matches(modelPortal) && !sub.roots.has(el));
             sub.roots = next;
             rebind = true;
-            sub.deliver(selected);
+            sub.deliver(selected, opening || ready);
             continue;
           }
         }
-        if (selected.length) sub.deliver(selected);
+        if (selected.length) sub.deliver(selected, ready);
       }
       if (rebind) bind();
     }
@@ -834,6 +1081,79 @@
     };
   }
 
+  // src/adapters/web-tier-focus.ts
+  function keepWebTierFocus(trigger, portal, focusSlider, mount, signal) {
+    const open = () => trigger.isConnected && portal.isConnected && trigger.getAttribute("aria-expanded") === "true" && trigger.getAttribute("aria-controls") === portal.id;
+    if (signal.aborted || !open() || document.activeElement !== trigger) return;
+    const pending = document.createElement("span");
+    pending.tabIndex = -1;
+    pending.className = "mtp-pending-focus";
+    pending.setAttribute("role", "group");
+    pending.setAttribute("aria-label", /^zh/i.test(document.documentElement.lang) ? "\u6B63\u5728\u5E94\u7528\u6863\u4F4D" : "Applying tier");
+    const remove = mount(pending);
+    const handoff = (event) => {
+      if (event.relatedTarget === pending) event.stopPropagation();
+    };
+    trigger.addEventListener("focusout", handoff);
+    try {
+      pending.focus({ preventScroll: true });
+    } finally {
+      trigger.removeEventListener("focusout", handoff);
+    }
+    if (document.activeElement !== pending || !open()) {
+      remove();
+      return;
+    }
+    const listeners = new AbortController();
+    let frame;
+    function stop() {
+      if (listeners.signal.aborted) return;
+      listeners.abort();
+      observer.disconnect();
+      signal.removeEventListener("abort", stop);
+      if (frame !== void 0) cancelAnimationFrame(frame);
+      remove();
+    }
+    function settle() {
+      if (!open()) {
+        stop();
+        return;
+      }
+      if (frame !== void 0 || trigger.getAttribute("aria-busy") === "true") return;
+      frame = requestAnimationFrame(() => {
+        frame = void 0;
+        if (!open() || document.activeElement !== pending) {
+          stop();
+          return;
+        }
+        if (trigger.getAttribute("aria-busy") === "true") return;
+        if (!focusSlider()) trigger.focus({ preventScroll: true });
+        stop();
+      });
+    }
+    const observer = new MutationObserver(settle);
+    observer.observe(trigger, { attributes: true, attributeFilter: ["aria-busy", "aria-expanded", "aria-controls"] });
+    pending.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      if (event.key === "Escape") event.preventDefault();
+      if (open()) trigger.click();
+      trigger.focus({ preventScroll: true });
+      stop();
+    }, { signal: listeners.signal });
+    pending.addEventListener("blur", (event) => {
+      const destination = event.relatedTarget;
+      if (destination instanceof Node && destination !== trigger && !portal.contains(destination) && open()) trigger.click();
+      stop();
+    }, { signal: listeners.signal });
+    document.addEventListener("pointerdown", (event) => {
+      if (event.target instanceof Node && !portal.contains(event.target) && !trigger.contains(event.target)) stop();
+    }, { capture: true, signal: listeners.signal });
+    window.addEventListener("blur", stop, { signal: listeners.signal });
+    signal.addEventListener("abort", stop, { once: true });
+    settle();
+    return stop;
+  }
+
   // src/adapters/runtime.ts
   function desktopDom(api) {
     return { api, observe: createPickerObserver(), mount(child, parent, position) {
@@ -847,6 +1167,91 @@
     mounted?.dispose();
     return host.mount(child, parent, position);
   }
+  function waitForInitialPlacement(portal, trigger, api) {
+    function placed() {
+      const anchor = trigger.getBoundingClientRect();
+      const height = portal.offsetHeight;
+      return !height || !anchor.height || Math.abs(portal.getBoundingClientRect().top - Math.max(12, anchor.top - 8 - height)) <= 1;
+    }
+    if (placed()) return;
+    const nodes = [portal];
+    const anchors = new Set(Array.from(
+      portal.querySelectorAll(":scope > [data-menu-material]"),
+      (surface) => surface.style.getPropertyValue("--dsh-menu-anchor")
+    ).filter(Boolean));
+    if (anchors.size) {
+      for (const el of document.body.querySelectorAll(":scope > [data-menu-backing]")) {
+        if (anchors.has(el.style.getPropertyValue("--dsh-menu-anchor"))) nodes.push(el);
+      }
+    }
+    let timer;
+    const observer = new MutationObserver(() => {
+      if (!portal.isConnected || placed()) reveal();
+    });
+    function reveal() {
+      observer.disconnect();
+      clearTimeout(timer);
+      for (const node of nodes.splice(0)) if (!api.signal.aborted) api.dom.unmark(node, "placing");
+    }
+    try {
+      for (const node of nodes) api.dom.mark(node, "placing");
+      observer.observe(portal, { attributes: true, attributeFilter: ["style"] });
+      timer = setTimeout(reveal, 250);
+    } catch (error) {
+      reveal();
+      throw error;
+    }
+    return reveal;
+  }
+  function trackWebMenuSize(portal, trigger, api) {
+    let width = -1, height = -1;
+    let frame;
+    let disposed = false;
+    function dispose(restore = false) {
+      if (disposed) return;
+      disposed = true;
+      observer?.disconnect();
+      reveal?.();
+      if (frame !== void 0) cancelAnimationFrame(frame);
+      frame = void 0;
+      if (restore && current()) queueMicrotask(() => {
+        if (current()) place(false);
+      });
+    }
+    function current() {
+      return trigger.isConnected && portal.parentElement === document.body && trigger.getAttribute("aria-expanded") === "true" && trigger.getAttribute("aria-controls") === portal.id;
+    }
+    function place(force) {
+      const w = portal.offsetWidth, h = portal.offsetHeight;
+      if (!w || !h || !force && w === width && h === height) return;
+      width = w;
+      height = h;
+      portal.dispatchEvent(new Event("scroll"));
+    }
+    function refresh(force = false) {
+      if (disposed) return;
+      if (current()) place(force);
+      else dispose();
+    }
+    const observer = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => {
+      if (disposed) return;
+      if (!current()) {
+        dispose();
+        return;
+      }
+      if (frame !== void 0 || portal.offsetWidth === width && portal.offsetHeight === height) return;
+      frame = requestAnimationFrame(() => {
+        frame = void 0;
+        refresh();
+      });
+    });
+    observer?.observe(portal, { box: "border-box" });
+    const reveal = waitForInitialPlacement(portal, trigger, api);
+    refresh();
+    return { portal, get disposed() {
+      return disposed;
+    }, refresh, dispose };
+  }
   function presentPicker(initial, host, select2) {
     let current = initial;
     const chip = createTriggerBadge(initial.tiers);
@@ -857,8 +1262,14 @@
     let badge;
     let panel;
     let slider;
+    let menuSize;
+    let releaseFocus;
     const marks = [];
     function update(next, nativeDelivery) {
+      if (next.modelKey !== current.modelKey || next.webPortal !== current.webPortal) {
+        releaseFocus?.();
+        releaseFocus = void 0;
+      }
       const active = document.activeElement;
       const restoreFocus = !!active && next.marks.some(([el, name]) => name === "hidden" && el.contains(active));
       if (next.modelKey !== current.modelKey || language !== document.documentElement.lang) {
@@ -869,10 +1280,14 @@
       current = next;
       bars = attach(host, bars, chip.signal, next.chipParent, "prepend");
       badge = attach(host, badge, chip.badge, next.chipParent, "append");
-      chip.update(next.tiers);
       let layout = false;
       if (next.sliderParent) {
-        if (!slider) slider = createTierSlider({ model: next.tiers, disabled: next.busy, onCommit: select2 });
+        if (!slider) slider = createTierSlider({
+          model: next.tiers,
+          disabled: next.busy,
+          onCommit: select2,
+          onPreview: (id) => chip.update(current.tiers, id)
+        });
         else if (nativeDelivery) slider.update(next.tiers, next.busy);
         layout = slot.firstChild !== slider.el || !panel || panel.root.parentElement !== next.sliderParent || panel.root !== slot && slot.parentElement !== panel.root;
         if (slot.firstChild !== slider.el) slot.replaceChildren(slider.el);
@@ -883,18 +1298,28 @@
         slider?.destroy();
         slider = void 0;
       }
+      chip.update(next.tiers, slider?.previewId);
+      let marksChanged = false;
       for (let i = marks.length - 1; i >= 0; i--) {
         const [el, name] = marks[i];
         if (next.marks.some(([target, key]) => target === el && key === name)) continue;
         host.api.dom.unmark(el, name);
         marks.splice(i, 1);
+        marksChanged = true;
       }
       for (const [el, name] of next.marks) {
         if (marks.some(([target, key]) => target === el && key === name)) continue;
         host.api.dom.mark(el, name);
         marks.push([el, name]);
+        marksChanged = true;
       }
-      if (layout) slider?.layout();
+      if (layout) slider?.invalidateRailBounds();
+      if (next.webPortal !== menuSize?.portal || next.webPortal && menuSize?.disposed) {
+        menuSize?.dispose();
+        menuSize = next.webPortal ? trackWebMenuSize(next.webPortal, next.trigger, host.api) : void 0;
+      } else if (layout || marksChanged) {
+        menuSize?.refresh(true);
+      }
       if (restoreFocus) focusSlider();
     }
     function focusSlider() {
@@ -909,7 +1334,19 @@
       get current() {
         return current;
       },
+      holdTierFocus(portal) {
+        releaseFocus?.();
+        releaseFocus = keepWebTierFocus(
+          current.trigger,
+          portal,
+          focusSlider,
+          (node) => host.mount(node, document.body, "append").dispose,
+          host.api.signal
+        );
+      },
       dispose() {
+        releaseFocus?.();
+        menuSize?.dispose(true);
         panel?.dispose();
         slider?.destroy();
         bars?.dispose();
@@ -945,10 +1382,13 @@
     }
     function select2(trigger, id) {
       if (stopped || !trigger.isConnected) return;
-      const previous = views.get(trigger)?.current;
+      const view = views.get(trigger);
+      const previous = view?.current;
       const next = scan().find((s) => s.trigger === trigger);
       if (!previous || !next?.sliderParent || next.modelKey !== previous.modelKey || next.sliderParent !== previous.sliderParent || next.busy || next.tiers.currentId === id) return;
-      if (next.tiers.autoOption?.id === id || next.tiers.stops.some((tier) => tier.id === id)) next.selectTier(id);
+      if (next.tiers.autoOption?.id !== id && !next.tiers.stops.some((tier) => tier.id === id)) return;
+      const submitted = next.selectTier(id);
+      if (submitted && next.webPortal) view?.holdTierFocus(next.webPortal);
     }
     function sync(records) {
       const snapshots = scan(records);
@@ -973,15 +1413,19 @@
       }
     }
     let unsubscribe;
-    function schedule(records) {
+    function schedule(records, beforePaint = false) {
       for (const record of records) pending.push(record);
-      if (stopped || frame !== void 0) return;
-      frame = requestAnimationFrame(() => {
+      if (stopped) return;
+      function flush() {
         frame = void 0;
         const records2 = pending;
         pending = [];
         if (!stopped) sync(records2);
-      });
+      }
+      if (beforePaint) {
+        if (frame !== void 0) cancelAnimationFrame(frame);
+        flush();
+      } else if (frame === void 0) frame = requestAnimationFrame(flush);
     }
     function keyboard(e) {
       if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !["ArrowUp", "ArrowDown", "Tab"].includes(e.key) || !(e.target instanceof Element)) return;
