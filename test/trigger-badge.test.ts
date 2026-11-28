@@ -58,6 +58,21 @@ describe("composer signal and badge", () => {
     chip.destroy();
   });
 
+  it.each([
+    ["High", 0.4, "tier", "0.4", 2], ["Off", 0, "off", "0", 1], ["Studio", undefined, "unranked", "0.5", 0],
+  ] as const)("colors a closed %s chip without a verified list (estimate %s)", (label, estimate, tone, level, bars) => {
+    const chip = createTriggerBadge({ stops: [], currentIndex: -1, extreme: false, triggerLabel: label,
+      ...(estimate !== undefined && { estimate }) });
+    for (const el of [chip.signal, chip.badge]) {
+      expect(el.dataset.tone).toBe(tone);
+      expect(el.style.getPropertyValue("--mtp-tier-level")).toBe(level);
+      expect(el.dataset.extreme).toBe("false");
+    }
+    expect(chip.signal.querySelectorAll("[data-lit=true]")).toHaveLength(bars);
+    expect(chip.badge.textContent).toBe(label);
+    chip.destroy();
+  });
+
   it("hides empty controls and removes both owned mount points on teardown", () => {
     const chip = createTriggerBadge(normalizeTiers([], "high"));
     document.body.append(chip.signal, chip.badge);

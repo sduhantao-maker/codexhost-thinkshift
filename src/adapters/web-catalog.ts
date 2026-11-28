@@ -1,4 +1,4 @@
-import { normalizeTiers, type TierModel, type TierOption } from "../core/tiers";
+import { estimateLevel, normalizeTiers, type TierModel, type TierOption } from "../core/tiers";
 
 export interface VerifiedCatalog {
   models?: string;
@@ -49,11 +49,6 @@ function catalogHost(session: string) {
 /** Verified provider IDs and display-only Harness captions use separate namespaces. A renamed Harness is a new source. */
 export function catalogSource(scope: string, harness: string | undefined, caption: string | undefined) {
   return JSON.stringify(harness ? [scope, "id", harness, caption ?? null] : [scope, "caption", caption ?? null]);
-}
-
-/** The ID namespace can change with the Harness evidence. The native labels and their order are the directory. */
-export function sameLabels(a: readonly TierOption[], b: readonly TierOption[]) {
-  return a.length === b.length && a.every((option, i) => option.nativeLabel === b[i]!.nativeLabel);
 }
 
 function browserStore(): CatalogStore | undefined {
@@ -122,7 +117,9 @@ function serialize(entries: Map<string, Remembered>, skip = 0) {
 
 /**
  * Only verified menu data is kept: never menu nodes or callbacks. It survives composer remounts,
- * new conversations on the same Host and, through the store, reloads and reactivation.
+ * new conversations on the same Host and, through the store, reloads and reactivation. Knowledge only
+ * grows or is corrected: reading a model's menu replaces that model's stops, and a changed directory
+ * drops only the models it no longer lists.
  */
 export function createCatalogMemory(store: CatalogStore | null | undefined = browserStore()) {
   const entries = load(store);
@@ -158,13 +155,19 @@ export function createCatalogMemory(store: CatalogStore | null | undefined = bro
     if (!linked?.catalog || (harness && linked.harness !== harness)) return own;
     return linked.catalog;
   }
-  function forget(source: string, scope: string, caption?: string) {
-    for (const [key, entry] of entries) {
-      if (key === source || (caption && entry.scope === scope && entry.caption === caption)) {
-        entry.catalog = emptyCatalog();
-        dirty = true;
+  /** Verified stop lists of this provider's other models, newest first, for ranking a model never opened. */
+  function ladders(source: string, scope: string, harness: string | undefined, caption: string | undefined) {
+    const catalogs: VerifiedCatalog[] = [];
+    const own = harness ? entries.get(source)?.catalog : undefined;
+    if (own) catalogs.push(own);
+    if (caption) {
+      const matches = [...entries.values()].filter(entry => entry.scope === scope && entry.caption === caption);
+      const ids = new Set(matches.flatMap(entry => entry.harness ? [entry.harness] : []));
+      if (ids.size <= 1 && (!harness || ids.size === 0 || ids.has(harness))) {
+        for (const entry of matches.reverse()) if (!catalogs.includes(entry.catalog)) catalogs.push(entry.catalog);
       }
     }
+    return catalogs.flatMap(catalog => [...catalog.tiers.values()].reverse().filter(options => options.length));
   }
   /** Write after the probe pass. Storage can be unavailable or full; the in-memory catalog keeps working. */
   function persist(changed = false) {
@@ -179,7 +182,7 @@ export function createCatalogMemory(store: CatalogStore | null | undefined = bro
       saved = text;
     } catch { /* Keep the in-memory catalog. */ }
   }
-  return { read, remember, byCaption, closedCatalog, forget, observeIdentity, persist };
+  return { read, remember, byCaption, closedCatalog, ladders, observeIdentity, persist };
 }
 
 export function harnessCaption(trigger: Element) {
@@ -189,7 +192,8 @@ export function harnessCaption(trigger: Element) {
   if (caption && aria?.includes(caption)) return caption;
 }
 
-export function closedTiers(catalog: VerifiedCatalog | undefined, model: string, label: string, codex: boolean): TierModel | undefined {
+export function closedTiers(catalog: VerifiedCatalog | undefined, model: string, label: string, codex: boolean,
+  siblings: readonly (readonly TierOption[])[] = []): TierModel | undefined {
   const ambiguous = catalog?.ambiguous.has(model);
   const options = catalog?.tiers.get(model);
   if (options?.length === 0) return;
@@ -197,6 +201,9 @@ export function closedTiers(catalog: VerifiedCatalog | undefined, model: string,
   if (!ambiguous && current && options) return normalizeTiers(options, current.id);
   // The visible Codex + Ultra pair establishes the highest effort, even before the menu supplies its stops.
   const ultra = !ambiguous && !options && codex && (label === "Ultra" || label === "极致");
-  return { stops: [], currentIndex: -1, extreme: ultra, triggerLabel: ultra ? "ultra" : label,
-    ...(ultra && { currentId: "ultra" }) };
+  if (ultra) return { stops: [], currentIndex: -1, extreme: true, triggerLabel: "ultra", currentId: "ultra" };
+  // Until this model's own stops are read, rank its label like the provider's other models, or on the
+  // shared strength ladder. The estimate colors the chip; it never authorizes a selection.
+  const estimate = estimateLevel(label, siblings);
+  return { stops: [], currentIndex: -1, extreme: false, triggerLabel: label, ...(estimate !== undefined && { estimate }) };
 }

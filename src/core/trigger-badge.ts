@@ -1,4 +1,4 @@
-import { isExtremeId, signalBars, type TierModel } from "./tiers";
+import { isExtremeId, signalBars, strengthWord, type TierModel } from "./tiers";
 import { badgeLabel } from "./i18n";
 
 export function applyTierTone(el: HTMLElement, model: TierModel, id: string | undefined, index: number) {
@@ -6,8 +6,11 @@ export function applyTierTone(el: HTMLElement, model: TierModel, id: string | un
   let level = 0;
   const extreme = model.triggerLabel ? model.extreme : index >= 0 && id !== undefined && isExtremeId(id);
   if (model.triggerLabel) {
-    tone = extreme ? "tier" : "unranked";
-    level = extreme ? 1 : 0;
+    const word = strengthWord(model.triggerLabel);
+    if (extreme) { tone = "tier"; level = 1; }
+    else if (model.estimate === undefined) { tone = "unranked"; level = 0.5; }
+    else if (word === "off" || word === "none") tone = "off";
+    else { tone = "tier"; level = model.estimate; }
   } else if (model.autoOption && id === model.autoOption.id) tone = "auto";
   else if (index >= 0) {
     if (id === "off" || id === "none") tone = "off";

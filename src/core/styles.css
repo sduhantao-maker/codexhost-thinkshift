@@ -124,7 +124,7 @@
 .mtp-description { color: var(--mtp-muted); }
 .mtp-description, .mtp-tier-badge, .mtp-trigger-badge { transition: color 150ms ease-out, background-color 150ms ease-out; }
 .mtp-slider[data-extreme="true"] .mtp-description { color: var(--mtp-tier-ink); }
-:is(.mtp-slider, .mtp-signal, .mtp-trigger-badge):is([data-tone="auto"], [data-tone="unranked"]) {
+:is(.mtp-slider, .mtp-signal, .mtp-trigger-badge)[data-tone="auto"] {
   --mtp-lamp: light-dark(#82749f, #b4a4cb);
   --mtp-tier-ink: light-dark(#69567b, #c4b6d5);
 }

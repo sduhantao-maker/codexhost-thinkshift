@@ -1,6 +1,6 @@
 import { isAutoId, normalizeTiers, type TierOption } from "../core/tiers";
 import {
-  catalogScope, catalogSource, closedTiers, createCatalogMemory, harnessCaption, sameLabels,
+  catalogScope, catalogSource, closedTiers, createCatalogMemory, harnessCaption,
   type CatalogStore, type VerifiedCatalog,
 } from "./web-catalog";
 import { editorSelector, isWebModelButton, nativeChildren, sessionRows, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
@@ -65,26 +65,6 @@ function harnessId(trigger: Element, session: string) {
   return ids.size > 1 ? null : [...ids][0];
 }
 
-// A changed Harness ID or caption already selects another catalog source. Only a directory reload
-// makes the verified tiers of the current source stale.
-function catalogReloaded(records: readonly MutationRecord[], trigger: Element, portal: Element | undefined) {
-  // React can start and finish a reload before our rAF. Replay the busy flags backwards:
-  // the portal is busy on reload *or* submit, the trigger only on submit.
-  let portalBusy = portal?.getAttribute("aria-busy") === "true";
-  let submitting = trigger.getAttribute("aria-busy") === "true";
-  for (let i = records.length - 1; i >= 0; i--) {
-    const record = records[i]!;
-    if (record.type !== "attributes" || record.attributeName !== "aria-busy") continue;
-    if (record.target === portal) {
-      if (portalBusy && record.oldValue !== "true" && !submitting) return true;
-      portalBusy = record.oldValue === "true";
-    } else if (record.target === trigger) {
-      submitting = record.oldValue === "true";
-    }
-  }
-  return false;
-}
-
 function readRows(parent: Element, harness: string | undefined, locale: string, captionUltra: boolean) {
   const rows: { button: HTMLButtonElement; option: TierOption }[] = [];
   const labels = new Set<string>();
@@ -135,10 +115,12 @@ function styleModelPanel(group: Element, portalId: string, cache: VerifiedCatalo
     titles.push(model.getAttribute("title")!);
     marks.push([model, "row"]);
   }
-  // Search and favorite sorting do not change the directory.
+  // Search and favorite sorting do not change the directory. A changed directory drops only the models it no longer lists.
   if (!search?.value) {
     const signature = JSON.stringify(titles.sort());
-    if (cache.models !== undefined && cache.models !== signature) cache.tiers.clear();
+    if (cache.models !== undefined && cache.models !== signature) {
+      for (const known of [...cache.tiers.keys()]) if (!titles.includes(known)) cache.tiers.delete(known);
+    }
     cache.models = signature;
     cache.ambiguous = new Set(titles.filter((title, i) => i > 0 && title === titles[i - 1]));
   }
@@ -147,8 +129,9 @@ function styleModelPanel(group: Element, portalId: string, cache: VerifiedCatalo
 
 export function createWebProbe(store?: CatalogStore | null): PickerProbe {
   const catalogs = createCatalogMemory(store);
-  const views = new WeakMap<Element, { source: string; portal?: Element }>();
-  return (warn, records = []) => {
+  // One live view per composer card: its confirmed identity and the portal it last verified.
+  const views = new WeakMap<Element, { session: string; source: string; harness?: string; caption?: string; portal?: Element }>();
+  return warn => {
     const result: PickerSnapshot[] = [];
     let read = false;
     for (const card of document.querySelectorAll("[data-composer-card]")) {
@@ -167,7 +150,16 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       }
       const opened = trigger.getAttribute("aria-expanded") === "true";
       const warnIfOpen = () => { if (opened) warn(); };
-      const harness = harnessId(trigger, session);
+      // ModelSelect swaps the Harness icon for a spinner while any selection is pending, and a new
+      // conversation has no sidebar row yet. Meanwhile keep the ID this composer already confirmed for
+      // the same session and Harness name, so a tier change cannot flip the picker's identity.
+      const resolveHarness = () => {
+        const live = harnessId(trigger, session);
+        if (live !== undefined) return live;
+        const known = views.get(card);
+        return known?.session === session && known.caption === harnessCaption(trigger) ? known.harness : undefined;
+      };
+      const harness = resolveHarness();
       if (harness === null) { warnIfOpen(); continue; }
 
       const parts = nativeChildren(trigger);
@@ -192,13 +184,10 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       if (harness && caption) catalogs.observeIdentity(source, scope, harness, caption);
       let view = views.get(card);
       // Navigation can reuse this card or replace it. The last portal belongs only to this live view.
-      if (view?.source !== source) {
-        view = { source };
+      if (view?.source !== source || view.session !== session) {
+        view = { session, source, ...(harness && { harness }), ...(caption && { caption }) };
         views.set(card, view);
-      } else if (catalogReloaded(records, trigger, view.portal)) {
-        catalogs.forget(source, scope, caption);
       }
-      const invalidate = () => { catalogs.forget(source, scope, caption); delete view.portal; };
       let refreshing = false;
       // An unverifiable open menu falls back to native controls. It does not make the verified directory stale.
       const fail = () => { delete view.portal; if (!refreshing) warnIfOpen(); };
@@ -209,7 +198,8 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       const marks: Marks = [[icon, "icon"], [tail, "tail"]];
       if (effort) marks.push([effort, "hidden"]);
       const base = {
-        trigger, chipParent: trigger, modelKey: JSON.stringify([source, model]), marks,
+        // The open slider belongs to this model on this Host. Identity evidence may change while it is open.
+        trigger, chipParent: trigger, modelKey: JSON.stringify([scope, model]), marks,
         busy: trigger.disabled || trigger.getAttribute("aria-busy") === "true",
       };
       if (!opened) {
@@ -217,7 +207,8 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
         if (!trigger.hasAttribute("aria-controls") && activeLabel) {
           const displayHarness = harness ?? remembered?.harness ?? caption;
           const codex = remembered !== null && (displayHarness === "codex" || (!harness && displayHarness === "Codex"));
-          const tiers = closedTiers(catalogs.closedCatalog(source, scope, harness, caption, model), model, activeLabel, codex);
+          const tiers = closedTiers(catalogs.closedCatalog(source, scope, harness, caption, model), model, activeLabel, codex,
+            catalogs.ladders(source, scope, harness, caption));
           if (tiers) result.push({ ...base, tiers, selectTier() {} });
         }
         continue;
@@ -232,8 +223,8 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       refreshing = portal.getAttribute("aria-busy") === "true" && trigger.getAttribute("aria-busy") !== "true";
       if (refreshing) {
         // ModelSelect keeps its last rows during a refresh. They can supply a disabled preview,
-        // but cannot authorize a selection or populate the next conversation's badge.
-        invalidate();
+        // but cannot authorize a selection or change what this provider is known to offer.
+        delete view.portal;
         cache = { ambiguous: new Set(cache.ambiguous), tiers: new Map() };
       }
       view.portal = portal;
@@ -261,7 +252,7 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       const only = children[0];
       if (children.length === 1 && only?.matches("div:not([role])") && !only.childElementCount &&
           (locale === "other" || only.textContent === emptyMessage)) {
-        if (cache.tiers.get(model)?.length) cache.tiers.clear();
+        cache.tiers.delete(model);
         cache.tiers.set(model, []);
         continue;
       }
@@ -272,8 +263,8 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       if (cache.ambiguous.has(model)) { cache.tiers.delete(model); warn(); continue; }
       if (!rows || (activeLabel && rows.current?.nativeLabel !== activeLabel)) { fail(); continue; }
       const catalogOptions = rows.options.map(({ id, nativeLabel }) => ({ id, nativeLabel }));
-      const previous = cache.tiers.get(model);
-      if (previous && !sameLabels(previous, catalogOptions)) cache.tiers.clear();
+      // The newest verified list sits last; closed chips of unopened models rank against it first.
+      cache.tiers.delete(model);
       cache.tiers.set(model, catalogOptions);
       marks.push([thinking, "card"], [heading, "hidden"], [opener, "row"]);
       for (const button of rows.targets.values()) marks.push([button, "hidden"]);
@@ -287,7 +278,7 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
           if (refreshing || submitted || !rows.targets.has(id) || trigger.disabled || trigger.getAttribute("aria-disabled") === "true" ||
               trigger.getAttribute("aria-label") !== triggerLabel || trigger.closest("[data-composer-card]") !== card ||
               trigger.closest("[data-conversation-session]") !== sessionNode || sessionNode.getAttribute("data-conversation-session") !== session ||
-              harnessId(trigger, session) !== harness || harnessTitle() !== originalHarnessTitle || trigger.getAttribute("aria-expanded") !== "true" ||
+              resolveHarness() !== harness || harnessTitle() !== originalHarnessTitle || trigger.getAttribute("aria-expanded") !== "true" ||
               trigger.getAttribute("aria-controls") !== portalId || portal.parentElement !== document.body || document.getElementById(portalId) !== portal ||
               optionsParent.parentElement !== thinking || thinking.parentElement !== portal || opener.firstElementChild?.textContent !== model ||
               trigger.getAttribute("aria-busy") !== "false" || portal.getAttribute("aria-busy") !== "false") return;

@@ -1,4 +1,4 @@
-import { isAutoId, type TierOption } from './tiers';
+import { isAutoId, strengthWord, type TierOption } from './tiers';
 
 export type Locale = 'zh-CN' | 'en';
 export function resolveLocale(): Locale {
@@ -32,6 +32,9 @@ export function badgeLabel(id: string | undefined, option?: TierOption, hostCapt
   return caption.charAt(0).toUpperCase() + caption.slice(1);
 }
 
+// A provider that labels its stops with the usual strength words gets the same descriptions,
+// so the copy area keeps its size whichever id namespace the adapter could confirm.
 export function description(option: TierOption, locale: Locale): string {
-  return lookup(option.id)?.[locale === 'zh-CN' ? 2 : 3] ?? '';
+  const word = lookup(option.id) ? undefined : strengthWord(option.nativeLabel);
+  return (lookup(option.id) ?? (word === undefined ? undefined : copy.get(word)))?.[locale === 'zh-CN' ? 2 : 3] ?? '';
 }

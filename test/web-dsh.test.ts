@@ -502,8 +502,11 @@ it.each(["recent", "linked"])("uses the exact %s session identity with a vector 
     expect(createWebProbe()(vi.fn())[0]?.tiers.currentId).toBe("native-label:低");
     group.setAttribute("data-sidebar-group", "peer:group");
     await vi.waitFor(() => expect(document.querySelector(".mtp-track")).not.toBeNull());
+    // The row stops matching while the session and Harness name stay the same: the live composer keeps
+    // the Codex identity it confirmed instead of falling back to native labels.
     group.setAttribute("data-sidebar-group", "other");
-    await vi.waitFor(() => expect(document.querySelector(".mtp-tier-badge")?.textContent).toBe("低"));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await vi.waitFor(() => expect(document.querySelector(".mtp-tier-badge")?.textContent).toBe("Low"));
   }
 });
 
@@ -650,7 +653,7 @@ it.each([false, true])("presents the native enabled state for a sole unselected 
   expect(page.send.mock.calls).toEqual(disabled ? [] : [["唯一档"]]);
 });
 
-it("discards all cached models when the verified directory changes", () => {
+it("drops the models a changed directory no longer lists", () => {
   const page = fixture();
   const probe = createWebProbe();
   const warn = vi.fn();
@@ -673,7 +676,7 @@ it("discards all cached models when the verified directory changes", () => {
   expect(probe(warn)).toEqual([]);
 });
 
-it("invalidates on a different Harness, an empty directory or an unverified loading transition", () => {
+it("separates a different Harness and an empty directory, and keeps verified tiers through a reload", () => {
   const page = fixture();
   const probe = createWebProbe();
   const warn = vi.fn();
@@ -687,7 +690,8 @@ it("invalidates on a different Harness, an empty directory or an unverified load
   portal.setAttribute("aria-busy", "true");
   expect(probe(warn)[0]).toMatchObject({ busy: true, webPortal: portal });
   page.close();
-  expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "Low", stops: [] });
+  // A reload neither adds what it showed while loading nor erases what was verified before it.
+  expect(probe(warn)[0]?.tiers).toMatchObject({ currentIndex: 0, stops: [{ nativeLabel: "Low" }, { nativeLabel: "High" }] });
   page.open([], "");
   expect(probe(warn)).toEqual([]);
   expect(document.body.textContent).toContain("This model provides no reasoning effort levels.");
@@ -760,7 +764,7 @@ it("reads Antigravity labels from the verified local CLI catalog only", () => {
   expect(choices.map(t => t.id)).toEqual(["native-label:Low", "native-label:Medium", "native-label:XHigh"]);
 });
 
-it.each(["reload", "submit", "harness"])("replays coalesced %s mutations before rendering a closed chip", transition => {
+it.each(["reload", "submit", "harness"])("keeps the verified directory through coalesced %s mutations", transition => {
   const page = fixture();
   const probe = createWebProbe();
   const warn = vi.fn();
@@ -780,9 +784,9 @@ it.each(["reload", "submit", "harness"])("replays coalesced %s mutations before 
       portal.setAttribute("aria-busy", "false");
     }
     page.close();
-    // Only a directory reload makes the verified positions stale. A Harness ID that returns to its
-    // previous value selects the same catalog, and a submit merely updates the current tier.
-    expect(probe(warn, observer.takeRecords())[0]?.tiers.stops).toHaveLength(transition === "reload" ? 0 : en.length);
+    // A reload keeps the last verified stops until the menu is read again, a Harness ID that returns to
+    // its previous value selects the same catalog, and a submit merely updates the current tier.
+    expect(probe(warn, observer.takeRecords())[0]?.tiers.stops).toHaveLength(en.length);
   } finally { observer.disconnect(); }
 });
 
@@ -819,9 +823,11 @@ it.each(["reuse", "remount"])("restores the confirmed chip after returning to a 
   expect(document.querySelector(".mtp-trigger-badge")?.textContent).toBe("High");
   expect(page.trigger.getAttribute("aria-expanded")).toBe("false");
   expect(page.send).not.toHaveBeenCalled();
+  // A model never opened is ranked like the provider's newest verified list: High is its top stop.
   page.caption("Renamed model", "High");
-  await vi.waitFor(() => expect(signalCount()).toBe(0));
-  expect(tone()).toBe("unranked");
+  await vi.waitFor(() => expect(document.querySelector(".mtp-trigger-badge")?.textContent).toBe("High"));
+  expect(signalCount()).toBe(4);
+  expect(tone()).toBe("tier");
 });
 
 it("retains a verified chip with its sidebar collapsed, in another local session and with the same vector Harness selector", () => {
@@ -1070,5 +1076,89 @@ describe("verified directories across conversations", () => {
     page.close();
     expect(probe(vi.fn())[0]?.tiers.currentIndex).toBe(2);
     expect(store.setItem).toHaveBeenCalled();
+  });
+});
+
+describe("stable identity and ranking", () => {
+  const levels = ["Low", "Medium", "High", "XHigh"];
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  // A new conversation: no sidebar row, so the bitmap Harness icon is the only provider ID.
+  function draft() {
+    const page = fixture("antigravity", true);
+    document.querySelector("[data-row-key]")!.remove();
+    const wrapper = document.createElement("span");
+    wrapper.innerHTML = '<button aria-haspopup="menu" aria-busy="false" title="Antigravity CLI" aria-label="选择 Harness，当前 Antigravity CLI"><img src="/harness-icons/antigravity"></button>';
+    page.trigger.parentElement!.after(wrapper);
+    return { page, harness: wrapper.querySelector("button")! };
+  }
+  function pending(harness: HTMLButtonElement, trigger: HTMLButtonElement, busy: boolean) {
+    // ModelSelect's HarnessSelect renders a StateDot instead of its icon while a selection is pending.
+    harness.setAttribute("aria-busy", String(busy));
+    if (busy) harness.querySelector("img")!.replaceWith(document.createElement("span"));
+    else harness.querySelector("span")!.replaceWith(Object.assign(document.createElement("img"), { src: "/harness-icons/antigravity" }));
+    trigger.setAttribute("aria-busy", String(busy));
+  }
+
+  it("keeps one slider, its description and its badge while the Harness icon is a spinner", async () => {
+    const { page, harness } = draft();
+    const portal = page.open(levels, "High", "Gemini 4 Neon");
+    run();
+    const slider = portal.querySelector(".mtp-slider")!;
+    const copy = () => portal.querySelector(".mtp-description")!.textContent;
+    const before = copy();
+    expect(before).not.toBe("");
+    expect(portal.querySelector(".mtp-tier-badge")?.textContent).toBe("High");
+    pending(harness, page.trigger, true);
+    await frame(); await frame();
+    expect(portal.querySelector(".mtp-slider")).toBe(slider);
+    expect(copy()).toBe(before);
+    expect(portal.querySelector(".mtp-tier-badge")?.textContent).toBe("High");
+    pending(harness, page.trigger, false);
+    await frame(); await frame();
+    expect(portal.querySelector(".mtp-slider")).toBe(slider);
+    expect(createWebProbe()(vi.fn())[0]?.tiers.stops.map(option => option.id)).toEqual(["low", "medium", "high", "xhigh"]);
+  });
+
+  it("ranks a model never opened like the provider's newest list, and otherwise on the shared ladder", () => {
+    const { page } = draft();
+    const probe = createWebProbe(), warn = vi.fn();
+    page.open(levels, "High", "Gemini 4 Neon");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+    page.close();
+    page.caption("Gemini 4 Carbon", "High");
+    expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "High", estimate: 2 / 3, extreme: false });
+    page.caption("Gemini 4 Carbon", "Max");
+    expect(probe(warn)[0]?.tiers).toMatchObject({ triggerLabel: "Max", estimate: 0.8 });
+    run();
+    const signal = document.querySelector<HTMLElement>(".mtp-signal")!;
+    expect(signal.dataset.tone).toBe("tier");
+    expect(signal.querySelectorAll("[data-lit=true]")).toHaveLength(3);
+    expect(document.querySelector(".mtp-trigger-badge")?.getAttribute("data-tone")).toBe("tier");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("describes a provider's usual strength words even without a confirmed ID", () => {
+    const page = fixture("deepseek-harness", true);
+    const portal = page.open(["Off", "Low", "High", "Max"], "High");
+    run();
+    expect(portal.querySelector(".mtp-copy-area")?.hasAttribute("hidden")).toBe(false);
+    expect(portal.querySelector(".mtp-description")?.textContent).toBe("多步拆解，适合复杂工程问题。");
+  });
+
+  it("replaces one model's stops on a new reading and keeps every other model", () => {
+    const page = fixture();
+    const probe = createWebProbe(), warn = vi.fn();
+    page.open(en, "Max", "First");
+    page.models(["First", "Second"]);
+    probe(warn);
+    page.open(["Low", "High"], "High", "Second");
+    probe(warn);
+    page.open(["Low", "Medium", "High"], "High", "Second");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(2);
+    page.close();
+    page.caption("First", "Max");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(4);
+    page.caption("Second", "Medium");
+    expect(probe(warn)[0]?.tiers.currentIndex).toBe(1);
   });
 });
