@@ -6,6 +6,44 @@ function isAutoId(id) {
 function isExtremeId(id) {
   return id === "ultra" || id === "ultracode";
 }
+var strengthWords = /* @__PURE__ */ new Map([
+  ["none", "none"],
+  ["off", "off"],
+  ["minimal", "minimal"],
+  ["low", "low"],
+  ["medium", "medium"],
+  ["high", "high"],
+  ["xhigh", "xhigh"],
+  ["extra high", "xhigh"],
+  ["max", "max"],
+  ["ultra", "ultra"],
+  ["ultracode", "ultracode"],
+  ["\u65E0", "none"],
+  ["\u5173", "off"],
+  ["\u6700\u4F4E", "minimal"],
+  ["\u4F4E", "low"],
+  ["\u4E2D", "medium"],
+  ["\u9AD8", "high"],
+  ["\u8D85\u9AD8", "xhigh"],
+  ["\u6781\u9AD8", "xhigh"],
+  ["\u6700\u5927", "max"],
+  ["\u6781\u81F4", "ultra"]
+]);
+function strengthWord(label) {
+  return strengthWords.get(label.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase());
+}
+var ladder = ["low", "medium", "high", "xhigh", "max", "ultra"];
+function estimateLevel(label, siblings = []) {
+  for (const options of siblings) {
+    const stops = options.filter((option) => !isAutoId(option.id));
+    const index2 = stops.findIndex((option) => option.nativeLabel === label);
+    if (index2 >= 0) return stops.length === 1 ? 0.5 : index2 / (stops.length - 1);
+  }
+  const word = strengthWord(label);
+  if (word === void 0) return;
+  const index = word === "ultracode" ? ladder.length - 1 : ladder.indexOf(word);
+  return Math.max(0, index) / (ladder.length - 1);
+}
 function normalizeTiers(options, currentId) {
   const stops = options.filter((option) => !isAutoId(option.id));
   const automatic = options.filter((option) => isAutoId(option.id));
@@ -20,7 +58,12 @@ function normalizeTiers(options, currentId) {
   };
 }
 function signalBars(model, index = model.currentIndex) {
-  if (model.triggerLabel && model.extreme) return 4;
+  if (model.triggerLabel) {
+    if (model.extreme) return 4;
+    if (model.estimate === void 0) return 0;
+    const word = strengthWord(model.triggerLabel);
+    return word === "off" || word === "none" ? 1 : 1 + Math.round(model.estimate * 3);
+  }
   if (model.stops.length === 0) return model.autoOption ? 1 : 0;
   const id = model.stops[index]?.id;
   if (!id || id === "off" || id === "none") return 1;
@@ -59,9 +102,6 @@ function catalogHost(session) {
 }
 function catalogSource(scope, harness, caption) {
   return JSON.stringify(harness ? [scope, "id", harness, caption ?? null] : [scope, "caption", caption ?? null]);
-}
-function sameLabels(a, b) {
-  return a.length === b.length && a.every((option, i) => option.nativeLabel === b[i].nativeLabel);
 }
 function browserStore() {
   try {
@@ -165,13 +205,18 @@ function createCatalogMemory(store = browserStore()) {
     if (!linked?.catalog || harness && linked.harness !== harness) return own;
     return linked.catalog;
   }
-  function forget(source, scope, caption) {
-    for (const [key, entry] of entries) {
-      if (key === source || caption && entry.scope === scope && entry.caption === caption) {
-        entry.catalog = emptyCatalog();
-        dirty = true;
+  function ladders(source, scope, harness, caption) {
+    const catalogs = [];
+    const own = harness ? entries.get(source)?.catalog : void 0;
+    if (own) catalogs.push(own);
+    if (caption) {
+      const matches = [...entries.values()].filter((entry) => entry.scope === scope && entry.caption === caption);
+      const ids = new Set(matches.flatMap((entry) => entry.harness ? [entry.harness] : []));
+      if (ids.size <= 1 && (!harness || ids.size === 0 || ids.has(harness))) {
+        for (const entry of matches.reverse()) if (!catalogs.includes(entry.catalog)) catalogs.push(entry.catalog);
       }
     }
+    return catalogs.flatMap((catalog) => [...catalog.tiers.values()].reverse().filter((options) => options.length));
   }
   function persist(changed = false) {
     if (!store || !(changed || dirty)) return;
@@ -186,7 +231,7 @@ function createCatalogMemory(store = browserStore()) {
     } catch {
     }
   }
-  return { read, remember, byCaption, closedCatalog, forget, observeIdentity, persist };
+  return { read, remember, byCaption, closedCatalog, ladders, observeIdentity, persist };
 }
 function harnessCaption(trigger) {
   const button2 = trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]');
@@ -194,20 +239,16 @@ function harnessCaption(trigger) {
   const aria = button2?.getAttribute("aria-label");
   if (caption && aria?.includes(caption)) return caption;
 }
-function closedTiers(catalog, model, label, codex) {
+function closedTiers(catalog, model, label, codex, siblings = []) {
   const ambiguous = catalog?.ambiguous.has(model);
   const options = catalog?.tiers.get(model);
   if (options?.length === 0) return;
   const current = options?.find((option) => option.nativeLabel === label);
   if (!ambiguous && current && options) return normalizeTiers(options, current.id);
   const ultra = !ambiguous && !options && codex && (label === "Ultra" || label === "\u6781\u81F4");
-  return {
-    stops: [],
-    currentIndex: -1,
-    extreme: ultra,
-    triggerLabel: ultra ? "ultra" : label,
-    ...ultra && { currentId: "ultra" }
-  };
+  if (ultra) return { stops: [], currentIndex: -1, extreme: true, triggerLabel: "ultra", currentId: "ultra" };
+  const estimate = estimateLevel(label, siblings);
+  return { stops: [], currentIndex: -1, extreme: false, triggerLabel: label, ...estimate !== void 0 && { estimate } };
 }
 
 // src/adapters/types.ts
@@ -311,21 +352,6 @@ function harnessId(trigger, session) {
   }
   return ids.size > 1 ? null : [...ids][0];
 }
-function catalogReloaded(records, trigger, portal) {
-  let portalBusy = portal?.getAttribute("aria-busy") === "true";
-  let submitting = trigger.getAttribute("aria-busy") === "true";
-  for (let i = records.length - 1; i >= 0; i--) {
-    const record = records[i];
-    if (record.type !== "attributes" || record.attributeName !== "aria-busy") continue;
-    if (record.target === portal) {
-      if (portalBusy && record.oldValue !== "true" && !submitting) return true;
-      portalBusy = record.oldValue === "true";
-    } else if (record.target === trigger) {
-      submitting = record.oldValue === "true";
-    }
-  }
-  return false;
-}
 function readRows(parent, harness, locale, captionUltra) {
   const rows = [];
   const labels = /* @__PURE__ */ new Set();
@@ -375,7 +401,9 @@ function styleModelPanel(group, portalId, cache, marks) {
   }
   if (!search?.value) {
     const signature = JSON.stringify(titles.sort());
-    if (cache.models !== void 0 && cache.models !== signature) cache.tiers.clear();
+    if (cache.models !== void 0 && cache.models !== signature) {
+      for (const known of [...cache.tiers.keys()]) if (!titles.includes(known)) cache.tiers.delete(known);
+    }
     cache.models = signature;
     cache.ambiguous = new Set(titles.filter((title, i) => i > 0 && title === titles[i - 1]));
   }
@@ -384,7 +412,7 @@ function styleModelPanel(group, portalId, cache, marks) {
 function createWebProbe(store) {
   const catalogs = createCatalogMemory(store);
   const views = /* @__PURE__ */ new WeakMap();
-  return (warn, records = []) => {
+  return (warn) => {
     const result = [];
     let read = false;
     for (const card of document.querySelectorAll("[data-composer-card]")) {
@@ -404,7 +432,13 @@ function createWebProbe(store) {
       const warnIfOpen = () => {
         if (opened) warn();
       };
-      const harness = harnessId(trigger, session);
+      const resolveHarness = () => {
+        const live = harnessId(trigger, session);
+        if (live !== void 0) return live;
+        const known = views.get(card);
+        return known?.session === session && known.caption === harnessCaption(trigger) ? known.harness : void 0;
+      };
+      const harness = resolveHarness();
       if (harness === null) {
         warnIfOpen();
         continue;
@@ -432,16 +466,10 @@ function createWebProbe(store) {
       const source = catalogSource(scope, harness, caption);
       if (harness && caption) catalogs.observeIdentity(source, scope, harness, caption);
       let view = views.get(card);
-      if (view?.source !== source) {
-        view = { source };
+      if (view?.source !== source || view.session !== session) {
+        view = { session, source, ...harness && { harness }, ...caption && { caption } };
         views.set(card, view);
-      } else if (catalogReloaded(records, trigger, view.portal)) {
-        catalogs.forget(source, scope, caption);
       }
-      const invalidate = () => {
-        catalogs.forget(source, scope, caption);
-        delete view.portal;
-      };
       let refreshing = false;
       const fail = () => {
         delete view.portal;
@@ -452,9 +480,10 @@ function createWebProbe(store) {
       const marks = [[icon, "icon"], [tail, "tail"]];
       if (effort) marks.push([effort, "hidden"]);
       const base = {
+        // The open slider belongs to this model on this Host. Identity evidence may change while it is open.
         trigger,
         chipParent: trigger,
-        modelKey: JSON.stringify([source, model]),
+        modelKey: JSON.stringify([scope, model]),
         marks,
         busy: trigger.disabled || trigger.getAttribute("aria-busy") === "true"
       };
@@ -463,7 +492,13 @@ function createWebProbe(store) {
         if (!trigger.hasAttribute("aria-controls") && activeLabel) {
           const displayHarness = harness ?? remembered?.harness ?? caption;
           const codex = remembered !== null && (displayHarness === "codex" || !harness && displayHarness === "Codex");
-          const tiers = closedTiers(catalogs.closedCatalog(source, scope, harness, caption, model), model, activeLabel, codex);
+          const tiers = closedTiers(
+            catalogs.closedCatalog(source, scope, harness, caption, model),
+            model,
+            activeLabel,
+            codex,
+            catalogs.ladders(source, scope, harness, caption)
+          );
           if (tiers) result.push({ ...base, tiers, selectTier() {
           } });
         }
@@ -478,7 +513,7 @@ function createWebProbe(store) {
       }
       refreshing = portal.getAttribute("aria-busy") === "true" && trigger.getAttribute("aria-busy") !== "true";
       if (refreshing) {
-        invalidate();
+        delete view.portal;
         cache = { ambiguous: new Set(cache.ambiguous), tiers: /* @__PURE__ */ new Map() };
       }
       view.portal = portal;
@@ -508,7 +543,7 @@ function createWebProbe(store) {
       const children = nativeChildren(optionsParent);
       const only = children[0];
       if (children.length === 1 && only?.matches("div:not([role])") && !only.childElementCount && (locale === "other" || only.textContent === emptyMessage)) {
-        if (cache.tiers.get(model)?.length) cache.tiers.clear();
+        cache.tiers.delete(model);
         cache.tiers.set(model, []);
         continue;
       }
@@ -525,8 +560,7 @@ function createWebProbe(store) {
         continue;
       }
       const catalogOptions = rows.options.map(({ id, nativeLabel }) => ({ id, nativeLabel }));
-      const previous = cache.tiers.get(model);
-      if (previous && !sameLabels(previous, catalogOptions)) cache.tiers.clear();
+      cache.tiers.delete(model);
       cache.tiers.set(model, catalogOptions);
       marks.push([thinking, "card"], [heading, "hidden"], [opener, "row"]);
       for (const button2 of rows.targets.values()) marks.push([button2, "hidden"]);
@@ -542,7 +576,7 @@ function createWebProbe(store) {
         webPortal: portal,
         ...!group && { focusFrom: [trigger, opener] },
         selectTier(id) {
-          if (refreshing || submitted || !rows.targets.has(id) || trigger.disabled || trigger.getAttribute("aria-disabled") === "true" || trigger.getAttribute("aria-label") !== triggerLabel || trigger.closest("[data-composer-card]") !== card || trigger.closest("[data-conversation-session]") !== sessionNode || sessionNode.getAttribute("data-conversation-session") !== session || harnessId(trigger, session) !== harness || harnessTitle() !== originalHarnessTitle || trigger.getAttribute("aria-expanded") !== "true" || trigger.getAttribute("aria-controls") !== portalId || portal.parentElement !== document.body || document.getElementById(portalId) !== portal || optionsParent.parentElement !== thinking || thinking.parentElement !== portal || opener.firstElementChild?.textContent !== model || trigger.getAttribute("aria-busy") !== "false" || portal.getAttribute("aria-busy") !== "false") return;
+          if (refreshing || submitted || !rows.targets.has(id) || trigger.disabled || trigger.getAttribute("aria-disabled") === "true" || trigger.getAttribute("aria-label") !== triggerLabel || trigger.closest("[data-composer-card]") !== card || trigger.closest("[data-conversation-session]") !== sessionNode || sessionNode.getAttribute("data-conversation-session") !== session || resolveHarness() !== harness || harnessTitle() !== originalHarnessTitle || trigger.getAttribute("aria-expanded") !== "true" || trigger.getAttribute("aria-controls") !== portalId || portal.parentElement !== document.body || document.getElementById(portalId) !== portal || optionsParent.parentElement !== thinking || thinking.parentElement !== portal || opener.firstElementChild?.textContent !== model || trigger.getAttribute("aria-busy") !== "false" || portal.getAttribute("aria-busy") !== "false") return;
           const fresh = readRows(optionsParent, mappedHarness, locale, captionUltra);
           const button2 = fresh?.targets.get(id);
           if (!fresh || fresh.current?.nativeLabel !== rows.current?.nativeLabel || !button2 || fresh.options.find((option) => option.id === id)?.nativeLabel !== rows.options.find((option) => option.id === id)?.nativeLabel || button2.disabled || button2.getAttribute("aria-disabled") === "true" || button2.getAttribute("aria-checked") !== "false") return;
@@ -587,7 +621,8 @@ function badgeLabel(id, option, hostCaption) {
   return caption.charAt(0).toUpperCase() + caption.slice(1);
 }
 function description(option, locale) {
-  return lookup(option.id)?.[locale === "zh-CN" ? 2 : 3] ?? "";
+  const word = lookup(option.id) ? void 0 : strengthWord(option.nativeLabel);
+  return (lookup(option.id) ?? (word === void 0 ? void 0 : copy.get(word)))?.[locale === "zh-CN" ? 2 : 3] ?? "";
 }
 
 // src/core/trigger-badge.ts
@@ -596,8 +631,18 @@ function applyTierTone(el, model, id, index) {
   let level = 0;
   const extreme = model.triggerLabel ? model.extreme : index >= 0 && id !== void 0 && isExtremeId(id);
   if (model.triggerLabel) {
-    tone = extreme ? "tier" : "unranked";
-    level = extreme ? 1 : 0;
+    const word = strengthWord(model.triggerLabel);
+    if (extreme) {
+      tone = "tier";
+      level = 1;
+    } else if (model.estimate === void 0) {
+      tone = "unranked";
+      level = 0.5;
+    } else if (word === "off" || word === "none") tone = "off";
+    else {
+      tone = "tier";
+      level = model.estimate;
+    }
   } else if (model.autoOption && id === model.autoOption.id) tone = "auto";
   else if (index >= 0) {
     if (id === "off" || id === "none") tone = "off";

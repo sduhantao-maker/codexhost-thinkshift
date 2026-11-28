@@ -8,6 +8,32 @@
   function isExtremeId(id) {
     return id === "ultra" || id === "ultracode";
   }
+  var strengthWords = /* @__PURE__ */ new Map([
+    ["none", "none"],
+    ["off", "off"],
+    ["minimal", "minimal"],
+    ["low", "low"],
+    ["medium", "medium"],
+    ["high", "high"],
+    ["xhigh", "xhigh"],
+    ["extra high", "xhigh"],
+    ["max", "max"],
+    ["ultra", "ultra"],
+    ["ultracode", "ultracode"],
+    ["\u65E0", "none"],
+    ["\u5173", "off"],
+    ["\u6700\u4F4E", "minimal"],
+    ["\u4F4E", "low"],
+    ["\u4E2D", "medium"],
+    ["\u9AD8", "high"],
+    ["\u8D85\u9AD8", "xhigh"],
+    ["\u6781\u9AD8", "xhigh"],
+    ["\u6700\u5927", "max"],
+    ["\u6781\u81F4", "ultra"]
+  ]);
+  function strengthWord(label) {
+    return strengthWords.get(label.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase());
+  }
   function normalizeTiers(options, currentId) {
     const stops = options.filter((option) => !isAutoId(option.id));
     const automatic = options.filter((option) => isAutoId(option.id));
@@ -22,7 +48,12 @@
     };
   }
   function signalBars(model, index = model.currentIndex) {
-    if (model.triggerLabel && model.extreme) return 4;
+    if (model.triggerLabel) {
+      if (model.extreme) return 4;
+      if (model.estimate === void 0) return 0;
+      const word = strengthWord(model.triggerLabel);
+      return word === "off" || word === "none" ? 1 : 1 + Math.round(model.estimate * 3);
+    }
     if (model.stops.length === 0) return model.autoOption ? 1 : 0;
     const id = model.stops[index]?.id;
     if (!id || id === "off" || id === "none") return 1;
@@ -347,7 +378,8 @@
     return caption.charAt(0).toUpperCase() + caption.slice(1);
   }
   function description(option, locale) {
-    return lookup(option.id)?.[locale === "zh-CN" ? 2 : 3] ?? "";
+    const word = lookup(option.id) ? void 0 : strengthWord(option.nativeLabel);
+    return (lookup(option.id) ?? (word === void 0 ? void 0 : copy.get(word)))?.[locale === "zh-CN" ? 2 : 3] ?? "";
   }
 
   // src/core/trigger-badge.ts
@@ -356,8 +388,18 @@
     let level = 0;
     const extreme = model.triggerLabel ? model.extreme : index >= 0 && id !== void 0 && isExtremeId(id);
     if (model.triggerLabel) {
-      tone = extreme ? "tier" : "unranked";
-      level = extreme ? 1 : 0;
+      const word = strengthWord(model.triggerLabel);
+      if (extreme) {
+        tone = "tier";
+        level = 1;
+      } else if (model.estimate === void 0) {
+        tone = "unranked";
+        level = 0.5;
+      } else if (word === "off" || word === "none") tone = "off";
+      else {
+        tone = "tier";
+        level = model.estimate;
+      }
     } else if (model.autoOption && id === model.autoOption.id) tone = "auto";
     else if (index >= 0) {
       if (id === "off" || id === "none") tone = "off";
