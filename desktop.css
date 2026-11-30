@@ -155,12 +155,26 @@
 .mtp-signal i[data-lit="true"]:nth-child(2) { transition-delay: 20ms; }
 .mtp-signal i[data-lit="true"]:nth-child(3) { transition-delay: 40ms; }
 .mtp-signal i[data-lit="true"]:nth-child(4) { transition-delay: 60ms; }
+/* A squeezed model button ellipsizes the model name first, so the tier pill keeps its full text.
+   Only a button with no room left for the name ellipsizes the pill as well, still inside the button:
+   37px = bars 15 + chevron 14 + three 4px gaps, less the 4px end padding the chevron may use. */
 .mtp-trigger-badge {
-  display: var(--dsh-composer-model-text-display, inline-block); max-width: 100%; min-width: 0; flex-shrink: 1000;
+  display: var(--dsh-composer-model-text-display, inline-block); box-sizing: border-box; max-width: calc(100% - 37px); min-width: 0; flex-shrink: 0;
   white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--mtp-muted); font: inherit;
 }
 .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) { padding: 0 6px; border-radius: 999px; font-size: .92em; }
+/* A phone row is tight: 4px of the pill's padding goes to the model name. */
+[data-phone] .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) { padding: 0 4px; }
 [data-codexhost-compact-composer] .mtp-trigger-badge { display: none; }
+/* On phones the plugin's name replaces the host's, with the same 100px cap and shrink.
+   It drops the vendor word, so an ellipsis cuts into the specific model last. */
+.mtp-trigger-group { display: contents; }
+.mtp-model-name { display: none; }
+[data-phone] .mtp-model-name:not([hidden]) {
+  display: block; flex: 0 1 auto; min-width: 0; max-width: 100px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-phone] :is([data-cx-model-tier-picker-name], [data-cx-ext-model-tier-picker-name]) { display: none !important; }
 [data-cx-ext-model-tier-picker-placing] { opacity: 0 !important; pointer-events: none !important; }
 .mtp-pending-focus { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {

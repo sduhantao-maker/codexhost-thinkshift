@@ -477,13 +477,14 @@ function createWebProbe(store) {
       };
       const remembered = harness ? void 0 : catalogs.byCaption(scope, caption);
       let cache = remembered?.catalog ?? catalogs.read(source);
-      const marks = [[icon, "icon"], [tail, "tail"]];
+      const marks = [[icon, "icon"], [tail, "tail"], [name, "name"]];
       if (effort) marks.push([effort, "hidden"]);
       const base = {
         // The open slider belongs to this model on this Host. Identity evidence may change while it is open.
         trigger,
         chipParent: trigger,
         modelKey: JSON.stringify([scope, model]),
+        modelLabel: model,
         marks,
         busy: trigger.disabled || trigger.getAttribute("aria-busy") === "true"
       };
@@ -625,6 +626,14 @@ function description(option, locale) {
   return (lookup(option.id) ?? (word === void 0 ? void 0 : copy.get(word)))?.[locale === "zh-CN" ? 2 : 3] ?? "";
 }
 
+// src/core/model-name.ts
+var vendor = /^(?:claude|gpt|gemini|deepseek|grok|kimi|glm|minimax)[-_ ]+(.+)$/iu;
+function specificModelName(name) {
+  const model = name.slice(name.lastIndexOf("/") + 1).trim() || name.trim();
+  const rest = vendor.exec(model)?.[1];
+  return rest && /\p{L}/u.test(rest) ? rest : model;
+}
+
 // src/core/trigger-badge.ts
 function applyTierTone(el, model, id, index) {
   let tone = "unknown";
@@ -663,7 +672,19 @@ function createTriggerBadge(initial) {
   signal.append(...bars);
   const badge = document.createElement("span");
   badge.className = "mtp-trigger-badge";
+  const name = document.createElement("span");
+  name.className = "mtp-model-name";
+  name.setAttribute("aria-hidden", "true");
+  name.hidden = true;
+  const group = document.createElement("span");
+  group.className = "mtp-trigger-group";
+  group.append(name, badge);
   let renderedBars = -1;
+  function setModelName(label) {
+    const text = label ? specificModelName(label) : "";
+    if (name.textContent !== text) name.textContent = text;
+    if (name.hidden !== !text) name.hidden = !text;
+  }
   function update(model, previewId = model.currentId) {
     const index = previewId === model.currentId ? model.currentIndex : model.stops.findIndex((option) => option.id === previewId);
     applyTierTone(signal, model, previewId, index);
@@ -686,8 +707,9 @@ function createTriggerBadge(initial) {
     if (badge.textContent !== label) badge.textContent = label;
   }
   update(initial);
-  return { signal, badge, update, destroy() {
+  return { signal, badge, name, group, update, setModelName, destroy() {
     signal.remove();
+    group.remove();
     badge.remove();
   } };
 }
@@ -1567,7 +1589,8 @@ function presentPicker(initial, host, select) {
     language = document.documentElement.lang;
     current = next;
     bars = attach(host, bars, chip.signal, next.chipParent, "prepend");
-    badge = attach(host, badge, chip.badge, next.chipParent, "append");
+    badge = attach(host, badge, chip.group, next.chipParent, "append");
+    chip.setModelName(next.modelLabel);
     let layout = false;
     if (next.sliderParent) {
       if (!slider) slider = createTierSlider({
