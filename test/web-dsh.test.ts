@@ -866,6 +866,25 @@ it("renders a cold Codex Ultra directly from the native trigger without inventin
   expect(page.send).not.toHaveBeenCalled();
 });
 
+it("keeps the composer tier whole when a phone row squeezes the model button", () => {
+  // jsdom has no layout, so this pins the cascade. docs/dom-contracts.md records the measured phone row.
+  const page = fixture("claude-code");
+  page.caption("claude-opus-5-5", "Max");
+  const style = document.createElement("style");
+  style.textContent = readFileSync("src/core/styles.css", "utf8");
+  document.body.append(style);
+  run();
+  const badge = page.trigger.querySelector<HTMLElement>(".mtp-trigger-badge")!;
+  expect(badge.textContent).toBe("Max");
+  const css = getComputedStyle(badge);
+  // The model name already ellipsizes, so it gives up width first. The badge never shrinks into a clipped stub.
+  expect(css.flexShrink).toBe("0");
+  // Once the name is gone, the whole pill (padding included) ellipsizes inside the button instead of overflowing it.
+  expect(css.boxSizing).toBe("border-box");
+  expect(css.maxWidth).toBe("calc(100% - 37px)");
+  expect(css.textOverflow).toBe("ellipsis");
+});
+
 it("shares a caption-only catalog across remounted local composers without treating its Harness name as an ID", () => {
   function setup(session: string, caption: string, label = "High") {
     const page = fixture();

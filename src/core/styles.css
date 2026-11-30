@@ -155,8 +155,11 @@
 .mtp-signal i[data-lit="true"]:nth-child(2) { transition-delay: 20ms; }
 .mtp-signal i[data-lit="true"]:nth-child(3) { transition-delay: 40ms; }
 .mtp-signal i[data-lit="true"]:nth-child(4) { transition-delay: 60ms; }
+/* A squeezed model button ellipsizes the model name first, so the tier pill keeps its full text.
+   Only a button with no room left for the name ellipsizes the pill as well, still inside the button:
+   37px = bars 15 + chevron 14 + three 4px gaps, less the 4px end padding the chevron may use. */
 .mtp-trigger-badge {
-  display: var(--dsh-composer-model-text-display, inline-block); max-width: 100%; min-width: 0; flex-shrink: 1000;
+  display: var(--dsh-composer-model-text-display, inline-block); box-sizing: border-box; max-width: calc(100% - 37px); min-width: 0; flex-shrink: 0;
   white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--mtp-muted); font: inherit;
 }
 .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) { padding: 0 6px; border-radius: 999px; font-size: .92em; }
