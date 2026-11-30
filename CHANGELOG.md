@@ -1,5 +1,12 @@
 # 更新日志 / Changelog
 
+## 0.2.2
+
+- 修复手机上输入框的档位徽标被挤成半个字母的问题（例如 Max 只剩一截 M）。模型按钮放不下时，现在先缩短模型名，档位徽标保持完整。以 Claude Code 的 Max 为例，宽 384 点及以上的屏幕都能完整显示。更窄的屏幕连模型名都放不下，徽标才在按钮内加省略号，不会压到旁边的 Harness 按钮。电脑上模型按钮被挤窄时也按这个顺序让位，宽度足够时显示不变。
+- 手机上的模型名改为显示具体型号：去掉提供方路径和开头的厂商名，例如 claude-opus-5-5 显示为 opus-5-5，GPT-6.2-Astra 显示为 6.2-Astra。放不下时从末尾省略，型号的开头始终可见。手机上档位徽标的左右留白从 6 像素减为 4 像素，宽 440 点的屏幕能完整显示 opus-5-5 和 Max。电脑上仍显示完整名称，按钮的悬停提示和无障碍名称不变。
+- Fixed the composer tier badge being squeezed to a sliver on phones, with Max showing only part of the M. When the model button runs out of room, the model name now shortens first and the tier badge stays whole. With Claude Code’s Max, screens 384 points wide and up show it in full. Only on narrower screens, where the model name no longer fits at all, does the badge ellipsize, and it stays inside the button instead of running into the Harness button. A squeezed model button on desktop yields in the same order; with enough room nothing changes.
+- On phones the model name now shows the specific model. The provider path and a leading vendor name are dropped, so claude-opus-5-5 reads opus-5-5 and GPT-6.2-Astra reads 6.2-Astra. When even that does not fit, it is cut from the end, so the start of the model name stays visible. The tier badge’s side padding on phones goes from 6 to 4 pixels, which fits opus-5-5 beside Max on a 440-point screen. Desktop keeps the full name, and the button’s tooltip and accessible name are unchanged.
+
 ## 0.2.1
 
 - 修复新对话中切换档位时面板闪动：宿主在选档期间会把 Harness 图标换成加载圈，插件不再因此重建滑杆，滑块不再跳回旧档位，说明文字和面板高度保持不变。

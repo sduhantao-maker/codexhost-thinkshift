@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "model-tier-picker",
   "name": { "en": "ThinkShift", "zh-CN": "思考换挡" },
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": {
     "en": "Shift a model's reasoning effort with a slider. Each tier clicks into place, and signal bars beside the model name show the current tier.",
     "zh-CN": "用滑杆给模型换挡，调节思考强度。每一档都有轻微吸附，模型名旁的信号格随时显示当前档位。"

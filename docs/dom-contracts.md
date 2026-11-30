@@ -62,6 +62,16 @@ C 按当前输入框所属会话识别 Harness。会话列表提供身份时，�
 
 ModelSelect 在任一选择未完成时（`pending !== null`）把 HarnessSelect 的图标换成 `StateDot`。新对话没有侧栏行，位图图标是唯一的 Harness id 来源；0.2.1 前插件会因此在每次选档时把身份切到“仅名称”再切回，滑杆被销毁重建两次，表现为闪动。现在同一输入框、同一会话、Harness 名称不变时沿用已确认的 id，打开中的滑杆按主机范围和模型名保持同一实例。[Web 适配器](../src/adapters/web-dsh.ts) · [会话目录缓存](../src/adapters/web-catalog.ts)
 
+### 手机工具栏中的徽标与模型名
+
+0.31.0 的 AppFrame 在视口窄于 640 时设置 `data-phone`。此时输入框工具栏的 `+` 和发送按钮固定在两端，中段改为可横向滚动的区域。中段放不下时，宿主收缩 `.standardControls`，模型按钮随之变窄。按钮里的模型名最宽 100px，可以省略；原生档位文字在手机上直接隐藏，只保留在菜单和无障碍标签中。插件的档位徽标替代了这段文字。0.2.2 前，徽标沿用原生档位 `flex-shrink: 1000` 的让位顺序，所以总是最先被压缩。在 440 宽的屏幕上，Claude Code 这一行的模型按钮宽 143px，徽标只剩 12px 的左右内边距，显示为半个 M。
+
+现在徽标不再收缩，宽度先由模型名让出。模型名让完后，徽标按 `border-box` 取上限 `calc(100% - 37px)`，在按钮内加省略号。37px 是信号格 15px、箭头 14px 和三处 4px 间距之和，扣除箭头可以占用的 4px 按钮右内边距。手机上徽标的左右内边距为 4px，其他场合为 6px。Codex Desktop 外部 Harness 的模型名为 `flex: 1 1 auto; min-width: 0` 并带省略号，同样由它让位。
+
+宿主的模型名在手机上最宽 100px，`claude-opus-5-5` 这类名称被挤窄后只剩厂商名 `claude…`。插件给宿主的名称加 `name` 标记，在 `[data-phone]` 下隐藏它，并在同一位置显示自己的名称。插件的名称去掉最后一个 `/` 之前的提供方路径和开头的厂商词：claude、gpt、gemini、deepseek、grok、kimi、glm、minimax。剩下的部分不含字母时保留原名，例如 grok-4。插件的名称同样最宽 100px，可以收缩并加省略号，和徽标放在同一个挂载点里，始终紧挨在徽标前面。按钮的 title 和 aria-label 仍是宿主的完整名称。电脑上不显示插件的名称。
+
+在本机宿主 0.31.0 上用无头 Chrome 实测 Claude Code 的 Max（手机布局）：宽 440 时完整显示 opus-5-5（58px）和 Max（31.34px）；宽 384 到 430 时 Max 完整，名称随宽度缩短；宽 375 时名称让完，徽标收到 29px 并省略。内容最多超出按钮内容区 4px，仍在右内边距内。桌面宽 760 和 1280 时，各元素尺寸与 0.2.1 相同。[InputBar.module.css L549–604](https://github.com/BytePioneer-AI/codex-host/blob/9b03eda2/apps/web-ui/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css#L549) · [ModelSelect.module.css L89–106](https://github.com/BytePioneer-AI/codex-host/blob/9b03eda2/apps/web-ui/packages/client/ui-model-selection/src/client/ModelSelect.module.css#L89) · [renderer-model-picker.ts L446–452](https://github.com/BytePioneer-AI/codex-host/blob/9b03eda2/packages/renderer-extension/src/renderer-model-picker.ts#L446)
+
 ## B · Codex Desktop 原生 Codex 会话
 
 **Codex Framework 158.0.8127.89 的 B 使用原生选择器。** 普通刻度表示模型与推理档位的组合。逐档调用 `.click()` 所需的原生档位按钮和档位 id 并未出现在这些刻度上。该版本由宿主负责显示、选择和提交，插件对 B 的 DOM 挂载和标记数均为零。
