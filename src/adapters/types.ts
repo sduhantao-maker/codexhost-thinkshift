@@ -1,6 +1,6 @@
 import type { TierModel } from "../core/tiers";
 
-export type Marker = "hidden" | "card" | "row" | "search" | "group" | "tail" | "icon" | "header";
+export type Marker = "hidden" | "card" | "row" | "search" | "group" | "tail" | "icon" | "header" | "name";
 
 export interface PickerSnapshot {
   trigger: HTMLButtonElement;
@@ -8,6 +8,8 @@ export interface PickerSnapshot {
   tiers: TierModel;
   busy: boolean;
   chipParent: HTMLElement;
+  /** The host's visible model name. Phones show its specific part in place of the element marked "name". */
+  modelLabel?: string;
   sliderParent?: HTMLElement;
   webPortal?: HTMLElement;
   marks: readonly (readonly [Element, Marker])[];

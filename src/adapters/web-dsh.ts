@@ -195,11 +195,11 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       // If a hidden sidebar removes the provider ID, keep using the latest unambiguous catalog.
       // An update read from the menu must invalidate the old positions even when the sidebar reappears.
       let cache = remembered?.catalog ?? catalogs.read(source);
-      const marks: Marks = [[icon, "icon"], [tail, "tail"]];
+      const marks: Marks = [[icon, "icon"], [tail, "tail"], [name, "name"]];
       if (effort) marks.push([effort, "hidden"]);
       const base = {
         // The open slider belongs to this model on this Host. Identity evidence may change while it is open.
-        trigger, chipParent: trigger, modelKey: JSON.stringify([scope, model]), marks,
+        trigger, chipParent: trigger, modelKey: JSON.stringify([scope, model]), modelLabel: model, marks,
         busy: trigger.disabled || trigger.getAttribute("aria-busy") === "true",
       };
       if (!opened) {

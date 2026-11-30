@@ -885,6 +885,40 @@ it("keeps the composer tier whole when a phone row squeezes the model button", (
   expect(css.textOverflow).toBe("ellipsis");
 });
 
+it("names the specific model on phones, where the host would show only the vendor word", async () => {
+  const page = fixture("claude-code");
+  page.caption("claude-opus-5-5", "Max");
+  const hostName = page.trigger.querySelector("span")!;
+  const style = document.createElement("style");
+  style.textContent = readFileSync("src/core/styles.css", "utf8");
+  document.body.append(style);
+  run();
+  const own = page.trigger.querySelector<HTMLElement>(".mtp-model-name")!;
+  expect(own.textContent).toBe("opus-5-5");
+  expect(own.getAttribute("aria-hidden")).toBe("true");
+  // Only the visible label changes. The button keeps the host's full title and accessible name.
+  expect(page.trigger.title).toBe("claude-opus-5-5 · Max");
+  // The short name takes the host name's place, directly before the tier pill.
+  const order = Array.from(page.trigger.querySelectorAll(".mtp-model-name, .mtp-trigger-badge"));
+  expect(order.map(el => el.className)).toEqual(["mtp-model-name", "mtp-trigger-badge"]);
+  // Desktop keeps the host's full name.
+  expect(getComputedStyle(own).display).toBe("none");
+  expect(getComputedStyle(hostName).display).not.toBe("none");
+  // The phone posture swaps the two names.
+  document.body.setAttribute("data-phone", "");
+  expect(getComputedStyle(own).display).toBe("block");
+  expect(getComputedStyle(hostName).display).toBe("none");
+  expect(getComputedStyle(own).textOverflow).toBe("ellipsis");
+  // The pill gives 4px of its padding to the name, enough for opus-5-5 beside Max on a 440pt phone.
+  const pill = page.trigger.querySelector<HTMLElement>(".mtp-trigger-badge")!;
+  expect(pill.dataset.tone).toBe("tier");
+  expect(getComputedStyle(pill).paddingLeft).toBe("4px");
+
+  page.caption("GPT-6.2-Astra", "Ultra");
+  await vi.waitFor(() => expect(own.textContent).toBe("6.2-Astra"));
+  document.body.removeAttribute("data-phone");
+});
+
 it("shares a caption-only catalog across remounted local composers without treating its Harness name as an ID", () => {
   function setup(session: string, caption: string, label = "High") {
     const page = fixture();

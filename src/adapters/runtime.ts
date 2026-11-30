@@ -153,7 +153,8 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
     language = document.documentElement.lang;
     current = next;
     bars = attach(host, bars, chip.signal, next.chipParent, "prepend");
-    badge = attach(host, badge, chip.badge, next.chipParent, "append");
+    badge = attach(host, badge, chip.group, next.chipParent, "append");
+    chip.setModelName(next.modelLabel);
     let layout = false;
     if (next.sliderParent) {
       if (!slider) slider = createTierSlider({ model: next.tiers, disabled: next.busy, onCommit: select,

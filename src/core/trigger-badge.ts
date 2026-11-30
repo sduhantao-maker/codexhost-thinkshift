@@ -1,5 +1,6 @@
 import { isExtremeId, signalBars, strengthWord, type TierModel } from "./tiers";
 import { badgeLabel } from "./i18n";
+import { specificModelName } from "./model-name";
 
 export function applyTierTone(el: HTMLElement, model: TierModel, id: string | undefined, index: number) {
   let tone = "unknown";
@@ -33,7 +34,22 @@ export function createTriggerBadge(initial: TierModel) {
 
   const badge = document.createElement("span");
   badge.className = "mtp-trigger-badge";
+  // Styles show this name only on phones. The button keeps the host's title and accessible name.
+  const name = document.createElement("span");
+  name.className = "mtp-model-name";
+  name.setAttribute("aria-hidden", "true");
+  name.hidden = true;
+  // One mount keeps the name directly before the pill, however often the host remounts either.
+  const group = document.createElement("span");
+  group.className = "mtp-trigger-group";
+  group.append(name, badge);
   let renderedBars = -1;
+
+  function setModelName(label: string | undefined) {
+    const text = label ? specificModelName(label) : "";
+    if (name.textContent !== text) name.textContent = text;
+    if (name.hidden !== !text) name.hidden = !text;
+  }
 
   function update(model: TierModel, previewId = model.currentId) {
     const index = previewId === model.currentId ? model.currentIndex : model.stops.findIndex(option => option.id === previewId);
@@ -56,5 +72,5 @@ export function createTriggerBadge(initial: TierModel) {
   }
 
   update(initial);
-  return { signal, badge, update, destroy() { signal.remove(); badge.remove(); } };
+  return { signal, badge, name, group, update, setModelName, destroy() { signal.remove(); group.remove(); badge.remove(); } };
 }
