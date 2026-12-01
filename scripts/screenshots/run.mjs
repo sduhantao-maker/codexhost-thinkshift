@@ -284,7 +284,7 @@ try {
         document.querySelector("[data-mtp-card]").style.width = "${width}px";
         (${measure.toString()})();
       })()`);
-      assert.equal(await evaluate('document.querySelector(".mtp-copy-area").hidden'), scene === "en/team-7");
+      assert.equal(await evaluate('document.querySelector(".mtp-copy-area").hidden'), false);
       const mouse = await railPointer();
       const committed = () => evaluate('document.querySelector(".fixture .mtp-trigger-badge").textContent');
       const before = await committed();
@@ -402,6 +402,25 @@ try {
     return [getComputedStyle(card).backgroundColor, row.fontSize, row.fontWeight, selected.fontWeight];
   })()`);
   assert.deepEqual(visual, ["rgba(58, 58, 61, 0.94)", "14px", "500", "600"]);
+  const chipName = await evaluate(`(() => {
+    const chip = document.querySelector(".fixture .model-chip");
+    const host = chip.querySelector(".model-name");
+    const own = chip.querySelector(".mtp-model-name");
+    const short = chip.querySelector(".mtp-model-name-short");
+    const menuRow = document.querySelector('[data-mtp-row][aria-checked="true"]');
+    return {
+      title: chip.title, menu: menuRow.textContent,
+      hostText: host.textContent, hostMarked: host.hasAttribute("data-cx-ext-model-tier-picker-name"),
+      hostDisplay: getComputedStyle(host).display,
+      ownText: own.textContent, ownDisplay: getComputedStyle(own).display,
+      shortDisplay: getComputedStyle(short).display,
+    };
+  })()`);
+  assert.deepEqual(chipName, {
+    title: "GPT-6.2-Astra", menu: "GPT-6.2-Astra",
+    hostText: "GPT-6.2-Astra", hostMarked: true, hostDisplay: "none",
+    ownText: "GPT-6.2 Astra", ownDisplay: "block", shortDisplay: "none",
+  });
   const ultraInk = () => evaluate(`(() => {
     const fill = document.querySelector(".fixture .mtp-fill");
     const glow = getComputedStyle(fill, "::before");

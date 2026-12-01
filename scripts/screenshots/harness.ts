@@ -87,7 +87,7 @@ function render(scene: string) {
   }
   let confirmed = state(setup.id);
   const badge = createTriggerBadge(confirmed);
-  chip.append(badge.signal, name, badge.badge, glyph('down'));
+  chip.append(badge.signal, name, badge.group, glyph('down'));
   const slider = createTierSlider({ locale: lang, model: confirmed, onPreview: id => badge.update(confirmed, id), onCommit(id) {
     confirmed = state(id); slider.update(confirmed); badge.update(confirmed);
   } });
@@ -109,8 +109,12 @@ function render(scene: string) {
   }
   function select(id?: string) {
     confirmed = state(id); slider.update(confirmed); badge.update(confirmed);
-    name.textContent = selectedName.textContent = models[key].label;
-    empty.hidden = !!confirmed.stops.length || !!confirmed.autoOption; showRows();
+    const label = models[key].label;
+    const hasTiers = Boolean(confirmed.stops.length || confirmed.autoOption);
+    name.textContent = selectedName.textContent = chip.title = label;
+    name.toggleAttribute('data-cx-ext-model-tier-picker-name', hasTiers);
+    badge.setModelName(hasTiers ? label : undefined);
+    empty.hidden = hasTiers; showRows();
   }
   input.oninput = showRows; chip.onclick = () => showMenu(Boolean(menu.hidden));
   select(setup.id); showMenu(!setup.chipOnly);
