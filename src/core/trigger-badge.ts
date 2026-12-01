@@ -1,6 +1,6 @@
 import { isExtremeId, signalBars, strengthWord, type TierModel } from "./tiers";
 import { badgeLabel } from "./i18n";
-import { specificModelName } from "./model-name";
+import { canonicalModelName, specificModelName } from "./model-name";
 
 export function applyTierTone(el: HTMLElement, model: TierModel, id: string | undefined, index: number) {
   let tone = "unknown";
@@ -34,21 +34,35 @@ export function createTriggerBadge(initial: TierModel) {
 
   const badge = document.createElement("span");
   badge.className = "mtp-trigger-badge";
-  // Styles show this name only on phones. The button keeps the host's title and accessible name.
+  // Desktop shows the canonical full name; phones swap to the shorter form via CSS.
+  // The host button keeps its own title and accessible name.
   const name = document.createElement("span");
   name.className = "mtp-model-name";
   name.setAttribute("aria-hidden", "true");
   name.hidden = true;
+  const shortName = document.createElement("span");
+  shortName.className = "mtp-model-name-short";
+  shortName.setAttribute("aria-hidden", "true");
+  shortName.hidden = true;
   // One mount keeps the name directly before the pill, however often the host remounts either.
   const group = document.createElement("span");
   group.className = "mtp-trigger-group";
-  group.append(name, badge);
+  group.append(name, shortName, badge);
   let renderedBars = -1;
 
+  function syncGroupHidden() {
+    const empty = name.hidden && shortName.hidden && badge.hidden;
+    if (group.hidden !== empty) group.hidden = empty;
+  }
+
   function setModelName(label: string | undefined) {
-    const text = label ? specificModelName(label) : "";
-    if (name.textContent !== text) name.textContent = text;
-    if (name.hidden !== !text) name.hidden = !text;
+    const full = label ? canonicalModelName(label) : "";
+    const short = label ? specificModelName(label) : "";
+    if (name.textContent !== full) name.textContent = full;
+    if (name.hidden !== !full) name.hidden = !full;
+    if (shortName.textContent !== short) shortName.textContent = short;
+    if (shortName.hidden !== !short) shortName.hidden = !short;
+    syncGroupHidden();
   }
 
   function update(model: TierModel, previewId = model.currentId) {
@@ -69,8 +83,9 @@ export function createTriggerBadge(initial: TierModel) {
     const pill = badge.dataset.tone === "tier" || badge.dataset.tone === "auto";
     const label = hidden ? "" : model.triggerLabel || pill ? caption : `· ${caption}`;
     if (badge.textContent !== label) badge.textContent = label;
+    syncGroupHidden();
   }
 
   update(initial);
-  return { signal, badge, name, group, update, setModelName, destroy() { signal.remove(); group.remove(); badge.remove(); } };
+  return { signal, badge, name, shortName, group, update, setModelName, destroy() { signal.remove(); group.remove(); badge.remove(); } };
 }

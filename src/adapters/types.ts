@@ -8,7 +8,7 @@ export interface PickerSnapshot {
   tiers: TierModel;
   busy: boolean;
   chipParent: HTMLElement;
-  /** The host's visible model name. Phones show its specific part in place of the element marked "name". */
+  /** The host's visible model name. Desktop shows its canonical form and phones show its short form in place of the element marked "name". */
   modelLabel?: string;
   sliderParent?: HTMLElement;
   webPortal?: HTMLElement;

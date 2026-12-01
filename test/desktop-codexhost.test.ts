@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readDesktopHarness } from "../src/adapters/desktop-codexhost";
 import { desktopDom, startPicker } from "../src/adapters/runtime";
@@ -206,6 +207,7 @@ describe("A · renderer-owned picker", () => {
     const view = readDesktopHarness(vi.fn())[0]!;
     expect(view.tiers.currentIndex).toBe(-1);
     expect(view.marks).not.toContainEqual([host.secondary, "hidden"]);
+    expect(view.marks).toContainEqual([host.secondary, "tail"]);
   });
 
   it("skips busy, disabled, identical, missing and detached native tier targets", () => {
@@ -307,6 +309,70 @@ describe("A · renderer-owned picker", () => {
       await vi.advanceTimersByTimeAsync(400);
       expect(host.tierEvents.mock.calls).toEqual([["medium"]]);
       expect(document.activeElement).toBe(host.main.querySelector(".mtp-track"));
+    } finally { stop(); }
+  });
+
+  it("replaces the trigger model name with its canonical name while keeping raw host attributes, menus and modelKey", async () => {
+    vi.useFakeTimers();
+    const host = fixture();
+    const rawFirst = "claude-team / claude-opus-4-5-20251101";
+    const rawSecond = "DeepSeek / DeepSeek-V4.1-Flash";
+    const setHostModel = (label: string, modelId: string) => {
+      const nameSpan = host.trigger.querySelector<HTMLElement>("span[title]")!;
+      nameSpan.textContent = nameSpan.title = label;
+      host.trigger.title = `${label}, Low`;
+      host.trigger.setAttribute("aria-label", `Model: ${label}, Low`);
+      const rows = host.models.querySelectorAll<HTMLButtonElement>("button[data-model-id]");
+      rows[0]!.firstElementChild!.textContent = rawFirst;
+      rows[0]!.firstElementChild!.setAttribute("title", rawFirst);
+      rows[1]!.firstElementChild!.textContent = rawSecond;
+      rows[1]!.firstElementChild!.setAttribute("title", rawSecond);
+      rows[0]!.setAttribute("aria-checked", String(modelId === "alpha"));
+      rows[1]!.setAttribute("aria-checked", String(modelId === secondKey));
+    };
+    setHostModel(rawFirst, "alpha");
+    host.open(true, true);
+    const style = document.createElement("style");
+    style.textContent = readFileSync("src/core/styles.css", "utf8");
+    document.body.append(style);
+
+    const snapshot = readDesktopHarness(vi.fn())[0]!;
+    const hostName = host.trigger.querySelector<HTMLElement>("span[title]")!;
+    expect(snapshot.modelLabel).toBe(rawFirst);
+    expect(snapshot.modelKey).toBe(JSON.stringify(["", "alpha"]));
+    expect(snapshot.marks).toContainEqual([hostName, "name"]);
+
+    const { api } = desktopHarness();
+    const stop = startPicker("A", readDesktopHarness, desktopDom(api));
+    try {
+      const own = host.trigger.querySelector<HTMLElement>(".mtp-model-name")!;
+      expect(own.textContent).toBe("Opus 4.5");
+      expect(own.getAttribute("aria-hidden")).toBe("true");
+      expect(getComputedStyle(hostName).display).toBe("none");
+      expect(getComputedStyle(own).display).toBe("block");
+      expect(getComputedStyle(own).flexGrow).toBe("1");
+      expect(getComputedStyle(own).flexShrink).toBe("1");
+      expect(getComputedStyle(own).minWidth).toBe("0px");
+      expect(getComputedStyle(own).textOverflow).toBe("ellipsis");
+      // Host attributes and submenu rows stay raw.
+      expect(hostName.textContent).toBe(rawFirst);
+      expect(hostName.title).toBe(rawFirst);
+      expect(host.trigger.title).toBe(`${rawFirst}, Low`);
+      expect(host.trigger.getAttribute("aria-label")).toBe(`Model: ${rawFirst}, Low`);
+      expect([...host.models.querySelectorAll("button[data-model-id] > span:first-child")].map(s => s.textContent))
+        .toEqual([rawFirst, rawSecond]);
+
+      // Switching model updates the canonical display name.
+      setHostModel(rawSecond, secondKey);
+      await flushFrame();
+      expect(own.textContent).toBe("DeepSeek V4.1 Flash");
+      expect(hostName.textContent).toBe(rawSecond);
+
+      // Falling back to a zero-tier model restores the raw host name instead of going blank.
+      host.rebuild([]);
+      await flushFrame();
+      expect(host.trigger.querySelector(".mtp-model-name")).toBeNull();
+      expect(getComputedStyle(hostName).display).not.toBe("none");
     } finally { stop(); }
   });
 });

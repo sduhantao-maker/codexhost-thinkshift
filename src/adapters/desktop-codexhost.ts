@@ -87,8 +87,11 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
     return isBusy(trigger) ? undefined : invalid();
   }
 
+  const modelLabel = name.getAttribute("title")?.trim();
   const marks: [Element, Marker][] = [[errorMark, "tail"]];
+  if (modelLabel) marks.push([name, "name"]);
   if (selected && secondary.textContent === selected.nativeLabel) marks.push([secondary, "hidden"]);
+  else marks.push([secondary, "tail"]);
   const open = main.matches(":popover-open");
   if (open) {
     marks.push([main, "card"], [heading, "hidden"], [divider, "hidden"], [openModels, "row"]);
@@ -110,7 +113,8 @@ function readControl(root: HTMLElement, warn: () => void): PickerSnapshot | unde
   if (harnesses.length > 1) return invalid();
   const harnessId = harnesses[0]?.querySelector(":scope > button > span[data-agent]")?.getAttribute("data-agent");
   return {
-    trigger, chipParent: trigger, modelKey: JSON.stringify([harnessId ?? "", currentModel.dataset.modelId]), marks,
+    trigger, chipParent: trigger, modelKey: JSON.stringify([harnessId ?? "", currentModel.dataset.modelId]),
+    ...(modelLabel && { modelLabel }), marks,
     tiers: normalizeTiers(options, selected?.id), busy: isBusy(trigger),
     ...(open && { sliderParent: main, focusFrom: [trigger, main, openModels, ...tierButtons.values()] }),
     selectTier(id) {

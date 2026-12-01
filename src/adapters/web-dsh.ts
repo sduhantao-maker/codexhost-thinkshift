@@ -168,7 +168,7 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       const effort = parts.length === 4 ? parts[2] : undefined;
       const model = name?.textContent;
       const activeLabel = effort?.textContent;
-      if (!icon?.matches("svg") || !name?.matches("span") || !model || !tail?.matches("svg") ||
+      if (!icon?.matches("svg") || !name?.matches("span") || !model?.trim() || !tail?.matches("svg") ||
           (parts.length !== 3 && (parts.length !== 4 || !effort?.matches("span"))) ||
           trigger.title !== (activeLabel ? model + " · " + activeLabel : model)) { warnIfOpen(); continue; }
       const triggerLabel = trigger.getAttribute("aria-label")!;

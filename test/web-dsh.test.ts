@@ -885,38 +885,118 @@ it("keeps the composer tier whole when a phone row squeezes the model button", (
   expect(css.textOverflow).toBe("ellipsis");
 });
 
-it("names the specific model on phones, where the host would show only the vendor word", async () => {
+it("shows canonical model names on desktop and phone while keeping native metadata, menu text and cache keys raw", async () => {
   const page = fixture("claude-code");
-  page.caption("claude-opus-5-5", "Max");
+  const raw = "claude-team / claude-opus-4-5-20251101";
+  const portal = page.open(["Low", "Medium", "High", "Max"], "Max", raw);
+  const group = page.models([raw, "openai-codex / gpt-5.6-luna~fast"]);
   const hostName = page.trigger.querySelector("span")!;
   const style = document.createElement("style");
   style.textContent = readFileSync("src/core/styles.css", "utf8");
   document.body.append(style);
-  run();
-  const own = page.trigger.querySelector<HTMLElement>(".mtp-model-name")!;
-  expect(own.textContent).toBe("opus-5-5");
-  expect(own.getAttribute("aria-hidden")).toBe("true");
-  // Only the visible label changes. The button keeps the host's full title and accessible name.
-  expect(page.trigger.title).toBe("claude-opus-5-5 · Max");
-  // The short name takes the host name's place, directly before the tier pill.
-  const order = Array.from(page.trigger.querySelectorAll(".mtp-model-name, .mtp-trigger-badge"));
-  expect(order.map(el => el.className)).toEqual(["mtp-model-name", "mtp-trigger-badge"]);
-  // Desktop keeps the host's full name.
-  expect(getComputedStyle(own).display).toBe("none");
-  expect(getComputedStyle(hostName).display).not.toBe("none");
-  // The phone posture swaps the two names.
-  document.body.setAttribute("data-phone", "");
-  expect(getComputedStyle(own).display).toBe("block");
+  const host = run();
+  const full = page.trigger.querySelector<HTMLElement>(".mtp-model-name")!;
+  const short = page.trigger.querySelector<HTMLElement>(".mtp-model-name-short")!;
+  expect(full.textContent).toBe("Opus 4.5");
+  expect(short.textContent).toBe("Opus 4.5");
+  expect(full.getAttribute("aria-hidden")).toBe("true");
+  expect(short.getAttribute("aria-hidden")).toBe("true");
+  // Host text, tooltip, accessible name and every menu row stay untouched.
+  expect(hostName.textContent).toBe(raw);
+  expect(page.trigger.title).toBe(raw + " · Max");
+  expect(page.trigger.getAttribute("aria-label")).toBe(`Select model, current ${raw}, reasoning effort Max`);
+  expect(portal.querySelector('button[role="menuitem"] span')?.textContent).toBe(raw);
+  expect([...group.querySelectorAll('button[role="menuitemradio"]')].map(b => b.getAttribute("title")))
+    .toEqual([raw, "openai-codex / gpt-5.6-luna~fast"]);
+  // Names stay directly before the tier pill.
+  const order = Array.from(page.trigger.querySelectorAll(".mtp-model-name, .mtp-model-name-short, .mtp-trigger-badge"));
+  expect(order.map(el => el.className)).toEqual(["mtp-model-name", "mtp-model-name-short", "mtp-trigger-badge"]);
+  // Desktop hides the host name, shows the canonical full name without the 100px phone cap, and shrinks before the pill.
   expect(getComputedStyle(hostName).display).toBe("none");
-  expect(getComputedStyle(own).textOverflow).toBe("ellipsis");
-  // The pill gives 4px of its padding to the name, enough for opus-5-5 beside Max on a 440pt phone.
+  expect(getComputedStyle(full).display).not.toBe("none");
+  expect(getComputedStyle(short).display).toBe("none");
+  expect(getComputedStyle(full).minWidth).toBe("0px");
+  expect(getComputedStyle(full).maxWidth).toBe("none");
+  expect(getComputedStyle(full).flexShrink).toBe("1");
+  expect(getComputedStyle(full).textOverflow).toBe("ellipsis");
+  // Phone swaps to the short name with the host's 100px cap and compact stacked pill padding.
+  document.body.setAttribute("data-phone", "");
+  expect(getComputedStyle(hostName).display).toBe("none");
+  expect(getComputedStyle(full).display).toBe("none");
+  expect(getComputedStyle(short).display).toBe("block");
+  expect(getComputedStyle(short).maxWidth).toBe("100px");
+  expect(getComputedStyle(short).textOverflow).toBe("ellipsis");
   const pill = page.trigger.querySelector<HTMLElement>(".mtp-trigger-badge")!;
+  const triggerGroup = page.trigger.querySelector<HTMLElement>(".mtp-trigger-group")!;
   expect(pill.dataset.tone).toBe("tier");
-  expect(getComputedStyle(pill).paddingLeft).toBe("4px");
+  expect(getComputedStyle(pill).paddingLeft).toBe("3px");
+  expect(triggerGroup.dataset.phoneLayout).toBeUndefined();
+  expect(getComputedStyle(triggerGroup).flexDirection).toBe("column");
 
-  page.caption("GPT-6.2-Astra", "Ultra");
-  await vi.waitFor(() => expect(own.textContent).toBe("6.2-Astra"));
+  page.close();
+  page.caption("openai-codex / gpt-5.6-luna~fast", "Ultra");
+  await vi.waitFor(() => expect(full.textContent).toBe("GPT-5.6 Luna (Fast)"));
+  expect(short.textContent).toBe("5.6 Luna (Fast)");
+  expect(hostName.textContent).toBe("openai-codex / gpt-5.6-luna~fast");
+  expect(page.trigger.title).toBe("openai-codex / gpt-5.6-luna~fast · Ultra");
+  // Falling back when an open menu cannot be verified restores the host name instead of leaving a blank button.
+  page.open(["Duplicate", "Duplicate"], "Duplicate", "openai-codex / gpt-5.6-luna~fast");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await vi.waitFor(() => expect(page.trigger.querySelector(".mtp-model-name")).toBeNull());
+  expect(getComputedStyle(hostName).display).not.toBe("none");
+  expect(hostName.textContent).toBe("openai-codex / gpt-5.6-luna~fast");
+  expect(warn).toHaveBeenCalledTimes(1);
+
+  page.close();
+  await vi.waitFor(() => expect(page.trigger.querySelector(".mtp-model-name")?.textContent).toBe("GPT-5.6 Luna (Fast)"));
+  // Unloading also removes the mark so the host name returns cleanly.
+  host.reclaim();
+  expect(getComputedStyle(hostName).display).not.toBe("none");
+  expect(page.trigger.querySelector(".mtp-model-name")).toBeNull();
   document.body.removeAttribute("data-phone");
+});
+
+it("keeps modelKey, storage cache and tier lists separate when different raw names share a canonical name", () => {
+  const probe = createWebProbe(), warn = vi.fn();
+  const storageKey = "model-tier-picker:web-catalogs";
+
+  // Source 1: Antigravity exposes "Claude Opus 5.5" with 3 tiers.
+  const agy = fixture("antigravity");
+  agy.open(["Low", "Medium", "High"], "High", "Claude Opus 5.5");
+  const agyOpen = probe(warn)[0]!;
+  expect(JSON.parse(agyOpen.modelKey)[1]).toBe("Claude Opus 5.5");
+  expect(agyOpen.modelLabel).toBe("Claude Opus 5.5");
+  expect(agyOpen.tiers.stops.map(s => s.id)).toEqual(["low", "medium", "high"]);
+
+  // Source 2: Claude Code exposes "claude-opus-5-5" with 5 tiers and "claude-team / claude-opus-5-5" with 4 tiers.
+  const cc = fixture("claude-code");
+  cc.open(["Low", "Medium", "High", "Extra High", "Max"], "High", "claude-opus-5-5");
+  const ccOpen = probe(warn)[0]!;
+  expect(JSON.parse(ccOpen.modelKey)[1]).toBe("claude-opus-5-5");
+  expect(ccOpen.tiers.stops.map(s => s.id)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+
+  cc.open(["Off", "Low", "Medium", "High"], "High", "claude-team / claude-opus-5-5");
+  const teamOpen = probe(warn)[0]!;
+  expect(JSON.parse(teamOpen.modelKey)[1]).toBe("claude-team / claude-opus-5-5");
+  expect(teamOpen.tiers.stops.map(s => s.id)).toEqual(["off", "low", "medium", "high"]);
+
+  // Closed chips restore each raw key's own verified tier list without merging by canonical name.
+  cc.close();
+  cc.caption("claude-opus-5-5", "High");
+  expect(probe(warn)[0]?.tiers.stops.map(s => s.id)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+  cc.caption("claude-team / claude-opus-5-5", "High");
+  expect(probe(warn)[0]?.tiers.stops.map(s => s.id)).toEqual(["off", "low", "medium", "high"]);
+
+  const agyAgain = fixture("antigravity");
+  agyAgain.caption("Claude Opus 5.5", "High");
+  expect(probe(warn)[0]?.tiers.stops.map(s => s.id)).toEqual(["low", "medium", "high"]);
+
+  const stored = localStorage.getItem(storageKey)!;
+  expect(stored).toContain("Claude Opus 5.5");
+  expect(stored).toContain("claude-opus-5-5");
+  expect(stored).toContain("claude-team / claude-opus-5-5");
+  expect(stored).not.toContain('"Opus 5.5"');
+  expect(warn).not.toHaveBeenCalled();
 });
 
 it("shares a caption-only catalog across remounted local composers without treating its Harness name as an ID", () => {
