@@ -167,8 +167,11 @@
     if (!currentModel || nativeChildren(currentModel)[0]?.getAttribute("title") !== name.getAttribute("title")) {
       return isBusy(trigger) ? void 0 : invalid();
     }
+    const modelLabel2 = name.getAttribute("title")?.trim();
     const marks = [[errorMark, "tail"]];
+    if (modelLabel2) marks.push([name, "name"]);
     if (selected && secondary.textContent === selected.nativeLabel) marks.push([secondary, "hidden"]);
+    else marks.push([secondary, "tail"]);
     const open = main.matches(":popover-open");
     if (open) {
       marks.push([main, "card"], [heading, "hidden"], [divider, "hidden"], [openModels, "row"]);
@@ -191,6 +194,7 @@
       trigger,
       chipParent: trigger,
       modelKey: JSON.stringify([harnessId ?? "", currentModel.dataset.modelId]),
+      ...modelLabel2 && { modelLabel: modelLabel2 },
       marks,
       tiers: normalizeTiers(options, selected?.id),
       busy: isBusy(trigger),
@@ -384,10 +388,86 @@
 
   // src/core/model-name.ts
   var vendor = /^(?:claude|gpt|gemini|deepseek|grok|kimi|glm|minimax)[-_ ]+(.+)$/iu;
-  function specificModelName(name) {
+  var claudeCloudPrefix = /^(?:[a-z0-9-]+\.)?anthropic\.(?=claude(?:[-_ ]|$))/iu;
+  var claudeNew = /^claude[-_ ]+(opus|sonnet|haiku|fable)(?:[-_ ]+(\d{1,3}(?:[-.]\d{1,3})*))?$/iu;
+  var claudeOld = /^claude[-_ ]+(\d{1,3}(?:[-.]\d{1,3})*)[-_ ]+(opus|sonnet|haiku|fable)$/iu;
+  var claudeBare = /^(opus|sonnet|haiku|fable)[-_ ]+(\d{1,3}(?:[-.]\d{1,3})*)$/iu;
+  var gptModel = /^gpt[-_ ]+(\d+(?:\.\d+)?[a-z]?)(?:[-_ ]+([a-z0-9.]+(?:[-_ ]+[a-z0-9.]+)*))?$/iu;
+  var glmModel = /^glm[-_ ]+(\d+(?:\.\d+)?)(?:[-_ ]+([a-z0-9.]+(?:[-_ ]+[a-z0-9.]+)*))?$/iu;
+  var namedVendor = /^(gemini|deepseek|grok|kimi)[-_ ]+([a-z0-9.]+(?:[-_ ]+[a-z0-9.]+)*)$/iu;
+  var vendorCasing = {
+    gemini: "Gemini",
+    deepseek: "DeepSeek",
+    grok: "Grok",
+    kimi: "Kimi"
+  };
+  function titleWord(word) {
+    return word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : "";
+  }
+  function titleWords(text) {
+    return text.split(/[-_ ]+/u).filter(Boolean).map(titleWord).join(" ");
+  }
+  function extractVariants(input) {
+    let base = input;
+    const suffixes = [];
+    for (; ; ) {
+      let match;
+      if (match = /(?:\s*~fast|\s*\(\s*fast\s*\))$/iu.exec(base)) {
+        suffixes.unshift("(Fast)");
+        base = base.slice(0, match.index);
+      } else if (match = /\s*(?:\[\s*(\d+[km])\s*\]|\(\s*(\d+[km])\s*\))$/iu.exec(base)) {
+        const tag = (match[1] ?? match[2]).toUpperCase();
+        suffixes.unshift(`(${tag})`);
+        base = base.slice(0, match.index);
+      } else if (match = /\s*(\([^()]+\))$/u.exec(base)) {
+        suffixes.unshift(match[1]);
+        base = base.slice(0, match.index);
+      } else {
+        break;
+      }
+    }
+    return { base: base.trim(), suffixes };
+  }
+  function canonicalClaude(base) {
+    const stripped = base.replace(claudeCloudPrefix, "");
+    const hadCloud = stripped !== base;
+    if (!hadCloud && !/^(?:claude|opus|sonnet|haiku|fable)[-_ ]/iu.test(stripped)) return;
+    const cleaned = stripped.replace(/-v\d+:\d+$/iu, "").replace(/(?:@|[-_ ]+)\d{8}$/u, "");
+    let match = claudeNew.exec(cleaned);
+    if (match) {
+      const series = titleWord(match[1]);
+      return match[2] ? `${series} ${match[2].replace(/-/g, ".")}` : series;
+    }
+    match = claudeOld.exec(cleaned);
+    if (match) return `${titleWord(match[2])} ${match[1].replace(/-/g, ".")}`;
+    if (!hadCloud && (match = claudeBare.exec(cleaned))) {
+      return `${titleWord(match[1])} ${match[2].replace(/-/g, ".")}`;
+    }
+  }
+  function canonicalModelName(name) {
     const model = name.slice(name.lastIndexOf("/") + 1).trim() || name.trim();
-    const rest = vendor.exec(model)?.[1];
-    return rest && /\p{L}/u.test(rest) ? rest : model;
+    if (!model) return "";
+    const { base, suffixes } = extractVariants(model);
+    let canonical = canonicalClaude(base);
+    if (!canonical) {
+      let match = gptModel.exec(base);
+      if (match) {
+        const version = match[1].toLowerCase();
+        canonical = match[2] ? `GPT-${version} ${titleWords(match[2])}` : `GPT-${version}`;
+      } else if (match = glmModel.exec(base)) {
+        canonical = match[2] ? `GLM-${match[1]} ${titleWords(match[2])}` : `GLM-${match[1]}`;
+      } else if (match = namedVendor.exec(base)) {
+        canonical = `${vendorCasing[match[1].toLowerCase()]} ${titleWords(match[2])}`;
+      }
+    }
+    if (!canonical) return model;
+    return suffixes.length ? `${canonical} ${suffixes.join(" ")}` : canonical;
+  }
+  function specificModelName(name) {
+    const canonical = canonicalModelName(name);
+    const rest = vendor.exec(canonical)?.[1];
+    const core = rest?.replace(/\([^)]*\)/gu, "");
+    return rest && core && /\p{L}/u.test(core) ? rest : canonical;
   }
 
   // src/core/trigger-badge.ts
@@ -432,14 +512,26 @@
     name.className = "mtp-model-name";
     name.setAttribute("aria-hidden", "true");
     name.hidden = true;
+    const shortName = document.createElement("span");
+    shortName.className = "mtp-model-name-short";
+    shortName.setAttribute("aria-hidden", "true");
+    shortName.hidden = true;
     const group = document.createElement("span");
     group.className = "mtp-trigger-group";
-    group.append(name, badge);
+    group.append(name, shortName, badge);
     let renderedBars = -1;
+    function syncGroupHidden() {
+      const empty = name.hidden && shortName.hidden && badge.hidden;
+      if (group.hidden !== empty) group.hidden = empty;
+    }
     function setModelName(label) {
-      const text = label ? specificModelName(label) : "";
-      if (name.textContent !== text) name.textContent = text;
-      if (name.hidden !== !text) name.hidden = !text;
+      const full = label ? canonicalModelName(label) : "";
+      const short = label ? specificModelName(label) : "";
+      if (name.textContent !== full) name.textContent = full;
+      if (name.hidden !== !full) name.hidden = !full;
+      if (shortName.textContent !== short) shortName.textContent = short;
+      if (shortName.hidden !== !short) shortName.hidden = !short;
+      syncGroupHidden();
     }
     function update(model, previewId = model.currentId) {
       const index = previewId === model.currentId ? model.currentIndex : model.stops.findIndex((option) => option.id === previewId);
@@ -461,9 +553,10 @@
       const pill = badge.dataset.tone === "tier" || badge.dataset.tone === "auto";
       const label = hidden ? "" : model.triggerLabel || pill ? caption : `\xB7 ${caption}`;
       if (badge.textContent !== label) badge.textContent = label;
+      syncGroupHidden();
     }
     update(initial);
-    return { signal, badge, name, group, update, setModelName, destroy() {
+    return { signal, badge, name, shortName, group, update, setModelName, destroy() {
       signal.remove();
       group.remove();
       badge.remove();

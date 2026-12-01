@@ -51,7 +51,7 @@
 .mtp-slider { --mtp-first-stop: 46px; min-width: 0; color: var(--mtp-fg); font: inherit; container-type: inline-size; }
 .mtp-slider *, .mtp-slider { box-sizing: border-box; }
 .mtp-slider button { margin: 0; font-family: inherit; cursor: pointer; }
-.mtp-slider[hidden], .mtp-slider [hidden], .mtp-trigger-badge[hidden], .mtp-signal[hidden] { display: none; }
+.mtp-slider[hidden], .mtp-slider [hidden], .mtp-trigger-badge[hidden], .mtp-signal[hidden], .mtp-trigger-group[hidden] { display: none; }
 .mtp-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .mtp-title { font-size: 12px; font-weight: 600; color: var(--mtp-muted); }
 .mtp-tier-badge, .mtp-auto, .mtp-static {
@@ -163,18 +163,36 @@
   white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--mtp-muted); font: inherit;
 }
 .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) { padding: 0 6px; border-radius: 999px; font-size: .92em; }
-/* A phone row is tight: 4px of the pill's padding goes to the model name. */
-[data-phone] .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]) { padding: 0 4px; }
 [data-codexhost-compact-composer] .mtp-trigger-badge { display: none; }
-/* On phones the plugin's name replaces the host's, with the same 100px cap and shrink.
-   It drops the vendor word, so an ellipsis cuts into the specific model last. */
+/* Replace the host model name everywhere with the unified canonical name. Desktop keeps the host's
+   width and shrink rules (Web: flex 0 1 auto + --dsh-composer-model-text-display; Desktop A: flex 1 1 auto).
+   Phones stack the shorter vendor-free name above a compact tier pill inside the 28px button height. */
 .mtp-trigger-group { display: contents; }
-.mtp-model-name { display: none; }
-[data-phone] .mtp-model-name:not([hidden]) {
-  display: block; flex: 0 1 auto; min-width: 0; max-width: 100px;
+.mtp-model-name, .mtp-model-name-short { display: none; }
+.mtp-model-name:not([hidden]) {
+  display: var(--dsh-composer-model-text-display, block); flex: 0 1 auto; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-[data-phone] :is([data-cx-model-tier-picker-name], [data-cx-ext-model-tier-picker-name]) { display: none !important; }
+[data-codexhost-model-control] .mtp-model-name:not([hidden]) {
+  display: block; flex: 1 1 auto;
+}
+[data-phone] .mtp-model-name:not([hidden]) { display: none; }
+[data-phone] .mtp-trigger-group:not([hidden]) {
+  display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+  flex: 0 1 auto; min-width: 0; max-width: 100%; align-self: center;
+}
+[data-phone] .mtp-trigger-group > .mtp-model-name-short:not([hidden]) {
+  display: block; flex: none; width: 100%; min-width: 0; max-width: 100px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; line-height: 15px;
+}
+[data-phone] .mtp-trigger-group > .mtp-trigger-badge:not([hidden]) {
+  flex: none; max-width: 100%; font-size: 10px; line-height: 12px;
+}
+[data-phone] .mtp-trigger-group > .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]):not([hidden]) {
+  padding: 0 3px;
+}
+:is([data-cx-model-tier-picker-name], [data-cx-ext-model-tier-picker-name]) { display: none !important; }
 [data-cx-ext-model-tier-picker-placing] { opacity: 0 !important; pointer-events: none !important; }
 .mtp-pending-focus { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
