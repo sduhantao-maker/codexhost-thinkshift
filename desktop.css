@@ -187,11 +187,28 @@
   font-size: 12.5px; line-height: 15px;
 }
 [data-phone] .mtp-trigger-group > .mtp-trigger-badge:not([hidden]) {
-  flex: none; max-width: 100%; font-size: 10px; line-height: 12px;
+  display: inline-block; flex: none; max-width: 100%; font-size: 10px; line-height: 12px;
 }
 [data-phone] .mtp-trigger-group > .mtp-trigger-badge:is([data-tone="tier"], [data-tone="auto"], [data-tone="unranked"]):not([hidden]) {
   padding: 0 3px;
 }
+[data-phone] :has(> button > .mtp-mount > .mtp-signal:not([hidden])) { min-width: 15px; }
+[data-phone] button:has(> .mtp-mount > .mtp-trigger-group) { overflow: clip; padding-inline: 0; }
+/* Keep the full stack in flow while the host measures toolbar overflow demand. */
+[data-phone] .mtp-trigger-group[data-mtp-phone-layout="tier"]:not([data-toolbar-measuring] *) > .mtp-model-name-short,
+[data-phone] .mtp-trigger-group[data-mtp-phone-layout="signal"]:not([data-toolbar-measuring] *),
+[data-phone] button:has(> .mtp-mount > .mtp-trigger-group:is([data-mtp-phone-layout="stack-no-chevron"], [data-mtp-phone-layout="stack-no-signal"], [data-mtp-phone-layout="tier"], [data-mtp-phone-layout="signal"])):not([data-toolbar-measuring] *) > [data-cx-ext-model-tier-picker-tail],
+[data-phone] button:has(> .mtp-mount > .mtp-trigger-group:is([data-mtp-phone-layout="stack-no-signal"], [data-mtp-phone-layout="tier"])):not([data-toolbar-measuring] *) > .mtp-mount > .mtp-signal {
+  display: none;
+}
+.mtp-role-name { display: none; }
+[data-phone] .mtp-role-name:not([hidden]):not([data-toolbar-measuring] *) {
+  display: block; flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 500 12px/16px system-ui, sans-serif; color: var(--dsw-alias-label-primary, var(--mtp-fg));
+}
+[data-phone] [data-cx-ext-model-tier-picker-role-hidden]:not([data-toolbar-measuring] *) { display: none !important; }
+[data-phone] button:has(> [data-cx-ext-model-tier-picker-role-hidden]):not([data-toolbar-measuring] *) { padding-inline: 6px; }
 :is([data-cx-model-tier-picker-name], [data-cx-ext-model-tier-picker-name]) { display: none !important; }
 [data-cx-ext-model-tier-picker-placing] { opacity: 0 !important; pointer-events: none !important; }
 .mtp-pending-focus { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
