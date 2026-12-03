@@ -1,5 +1,10 @@
 # 更新日志 / Changelog
 
+## 0.2.6
+
+- 修复 Web 模型列表的两处显示问题（[#1](https://github.com/sduhantao-maker/codexhost-thinkshift/issues/1)）：选中行的高亮只盖住模型名，右侧星标另有一块浅色底；搜索框的占位文字贴着输入框左边缘。现在选中和悬停的底色铺满整行，星标和模型名在同一块高亮里；搜索框保留左右留白，不再被宿主样式清零。
+- Fixed two display problems in the Web model list ([#1](https://github.com/sduhantao-maker/codexhost-thinkshift/issues/1)): the selected row's highlight covered only the model name while the star on the right sat on a separate lighter patch, and the search placeholder touched the left edge of the field. Selected and hover fills now span the whole row, star included, and the search field keeps its side padding instead of having it reset by the host's styles.
+
 ## 0.2.5
 
 - 修复 codexhost 0.33.0 加入“角色”后插件失效：绑定角色时，输入框曾只剩宿主原样的模型名。现在电脑和手机上的信号格、规范模型名、档位徽标和滑杆都恢复正常。
