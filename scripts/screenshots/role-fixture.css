@@ -1,0 +1,44 @@
+/* Host modules are loaded from v0.33.0. These rules supply the surrounding
+   window, theme tokens and slots that the isolated composer inherits. */
+:root {
+  color-scheme: dark;
+  --dsw-font-family: system-ui, sans-serif;
+  --dsw-alias-bg-base: light-dark(#f7f7f8, #19191b);
+  --dsw-alias-bg-layer-2: light-dark(#eeeef0, #252528);
+  --dsw-alias-bg-layer-3: light-dark(#e8e8ea, #323236);
+  --dsw-alias-bg-mask-2: light-dark(#e9e9ed, #101011);
+  --dsw-alias-label-primary: light-dark(#292a2d, #eeeeef);
+  --dsw-alias-label-secondary: light-dark(#4c4e53, #ccccce);
+  --dsw-alias-label-tertiary: light-dark(#686970, #a0a0a4);
+  --dsw-alias-label-caption: light-dark(#797b82, #92949a);
+  --dsw-alias-border-l2: light-dark(#dedfe3, #414146);
+  --dsw-alias-interactive-bg-hover: light-dark(#e9e9ed, #353538);
+  --dsw-alias-button-info-fill: light-dark(#3964fe, #679efe);
+  --dsw-radius-sm: 8px;
+  --dsw-radius-md: 8px;
+  --dsw-radius-lg: 13px;
+  --dsw-radius-panel: 20px;
+  --dsw-menu-surface-fill: var(--dsw-alias-bg-layer-2);
+  --dsw-specific-input-major: light-dark(white, #323235);
+  --dsw-specific-selector: light-dark(#e9e9ed, #303033);
+  --dsw-elevation-soft: 0 0 0 1px var(--dsw-alias-border-l2);
+  --dsw-elevation-prominent: 0 0 0 1px var(--dsw-alias-border-l2), 0 12px 32px #0003;
+}
+html[data-theme="light"] { color-scheme: light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: 14px/1.5 system-ui, sans-serif; }
+button, input { font-family: inherit; }
+#role-fixture { max-width: 100vw; min-height: 100dvh; display: flex; align-items: end; justify-content: center; padding-bottom: 26px; }
+.shot-column {
+  width: 100%;
+  min-width: 0;
+  --dsh-composer-card-max-width: clamp(712px, 64vw + 32px, 952px);
+  --dsh-composer-side-clearance: 16px;
+}
+/* The previous host capture measured a 242px center at 393px. The InputBar
+   contributes 112px of seat reserves and row padding in that posture. */
+[data-phone] .shot-column { padding-inline: 3.5px; }
+[data-slot="conversation.input.right"], [data-slot="conversation.input.model"] { display: contents; }
+[data-phone] .Permission_trigger { width: 44px; height: 44px; padding: 0; justify-content: center; }
+.Model_search { border: 0; width: 100%; color: inherit; font: inherit; }

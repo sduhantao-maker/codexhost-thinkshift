@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { writeGallery } from "./gallery.mjs";
+import { renderRoleComparison } from "./role-compare.mjs";
 import { withWaveMotion } from "../../src/core/liquid.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -16,7 +17,8 @@ await mkdir(out, { recursive: true });
 const page = path.join(out, "picker.html");
 // For visual parity checks, pass the desktop.css extracted from the reference release ZIP.
 const baselineCss = process.env.MTP_BASELINE_CSS ? await readFile(process.env.MTP_BASELINE_CSS, "utf8") : undefined;
-const [bundle, coreStyle, harnessStyle] = await Promise.all([
+const roleArgs = process.argv[2] === "--roles" ? process.argv.slice(3) : undefined;
+const [bundle, coreStyle, harnessStyle] = roleArgs ? [] : await Promise.all([
   build({
     absWorkingDir: root, entryPoints: ["scripts/screenshots/harness.ts"], bundle: true,
     format: "iife", platform: "browser", target: "es2022", write: false,
@@ -24,12 +26,14 @@ const [bundle, coreStyle, harnessStyle] = await Promise.all([
   readFile(path.join(root, "src/core/styles.css"), "utf8").then(withWaveMotion),
   readFile(path.join(root, "scripts/screenshots/harness.css"), "utf8"),
 ]);
-const script = bundle.outputFiles[0].text.replace(/<\/script/giu, "<\\/script");
-await writeFile(page, `<!doctype html><html lang="en"><head><meta charset="utf-8">
+if (bundle) {
+  const script = bundle.outputFiles[0].text.replace(/<\/script/giu, "<\\/script");
+  await writeFile(page, `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <title>ThinkShift</title><style id="picker-css">${coreStyle}</style><style>${harnessStyle}</style></head>
 <body><div id="app"></div><script>${script}</script></body></html>`);
+}
 
 function chromePath() {
   const apps = path.join(path.parse(process.execPath).root, "Applications");
@@ -192,13 +196,27 @@ try {
   const setMedia = (motion, scheme = "dark") => send("Emulation.setEmulatedMedia", { features: [
     { name: "prefers-reduced-motion", value: motion }, { name: "prefers-color-scheme", value: scheme },
   ] });
+  await send("Page.enable");
+  await send("Runtime.enable");
+  if (roleArgs) {
+    await renderRoleComparison({ send, evaluate, setMedia, errors: cdp.errors }, out, roleArgs);
+  } else {
+    await renderLegacyScreenshots({ send, evaluate, setMedia });
+  }
+} finally {
+  if (chrome.exitCode === null && chrome.signalCode === null) chrome.kill();
+  const forceQuit = setTimeout(() => chrome.kill("SIGKILL"), 5000);
+  await closed;
+  clearTimeout(forceQuit);
+  await rm(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+}
+
+async function renderLegacyScreenshots({ send, evaluate, setMedia }) {
   const render = name => evaluate(`(async () => {
     await window.picker.render(${JSON.stringify(name)});
     await document.fonts.ready;
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   })()`);
-  await send("Page.enable");
-  await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 960, height: 1000, deviceScaleFactor: 2, mobile: false });
   await setMedia("reduce");
   await send("Page.navigate", { url: pathToFileURL(page).href });
@@ -582,10 +600,4 @@ try {
   await writeGallery(scenes, out);
   const parity = baselineCss ? ` Reference matches: ${matchedScenes} static scenes, ${matchedMenus} animated menus outside the slider track.` : "";
   console.log(`${scenes.length} screenshots; layout, motion and pointer checks passed.${parity} Changed band pixels: ${bandSamples.join(", ")}`);
-} finally {
-  if (chrome.exitCode === null && chrome.signalCode === null) chrome.kill();
-  const forceQuit = setTimeout(() => chrome.kill("SIGKILL"), 5000);
-  await closed;
-  clearTimeout(forceQuit);
-  await rm(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
 }

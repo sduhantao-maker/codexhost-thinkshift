@@ -1,6 +1,6 @@
 import { isAutoId, normalizeTiers, type TierOption } from "../core/tiers";
 import {
-  catalogScope, catalogSource, closedTiers, createCatalogMemory, harnessCaption,
+  catalogScope, catalogSource, closedTiers, createCatalogMemory, readWebHarness,
   type CatalogStore, type VerifiedCatalog,
 } from "./web-catalog";
 import { editorSelector, isWebModelButton, nativeChildren, sessionRows, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
@@ -38,7 +38,12 @@ function knownTierId(harness: string | undefined, label: string, index: number, 
   return undefined;
 }
 
-function harnessId(trigger: Element, session: string) {
+function harnessId(control: ReturnType<typeof readWebHarness>, session: string) {
+  if (control === null) return null;
+  if (control?.role) {
+    const matches = [...harnessNames].filter(([, name]) => name === control.caption);
+    return matches.length === 1 ? matches[0]![0] : undefined;
+  }
   // SessionHarnessIcon exposes the durable id on this exact session's tree row.
   const ids = new Set<string>();
   for (const row of sessionRows(session)) {
@@ -47,12 +52,9 @@ function harnessId(trigger: Element, session: string) {
     }
   }
   // A bitmap HarnessSelect exposes the id directly in harnessIconSources' path.
-  const sibling = trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]');
-  if (sibling) {
-    const name = sibling.getAttribute("title");
-    const aria = sibling.getAttribute("aria-label");
-    if (!name || !aria?.includes(name)) return null;
-    const src = sibling.querySelector(":scope > img")?.getAttribute("src");
+  if (control) {
+    const { caption: name, button } = control;
+    const src = button.querySelector(":scope > img")?.getAttribute("src");
     if (src?.startsWith("/harness-icons/")) {
       const encoded = /^\/harness-icons\/(?:peer\/[^/?#]+\/)?([^/?#]+)(?:\?|$)/.exec(src)?.[1];
       if (!encoded) return null;
@@ -153,13 +155,14 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       // ModelSelect swaps the Harness icon for a spinner while any selection is pending, and a new
       // conversation has no sidebar row yet. Meanwhile keep the ID this composer already confirmed for
       // the same session and Harness name, so a tier change cannot flip the picker's identity.
-      const resolveHarness = () => {
-        const live = harnessId(trigger, session);
-        if (live !== undefined) return live;
+      const resolveHarness = (control: ReturnType<typeof readWebHarness>) => {
+        const live = harnessId(control, session);
+        if (live !== undefined || control?.role) return live;
         const known = views.get(card);
-        return known?.session === session && known.caption === harnessCaption(trigger) ? known.harness : undefined;
+        return known?.session === session && known.caption === control?.caption ? known.harness : undefined;
       };
-      const harness = resolveHarness();
+      const control = readWebHarness(trigger);
+      const harness = resolveHarness(control);
       if (harness === null) { warnIfOpen(); continue; }
 
       const parts = nativeChildren(trigger);
@@ -179,7 +182,7 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
         warnIfOpen(); continue;
       }
       const scope = catalogScope(session, document.documentElement.lang, locale);
-      const caption = harnessCaption(trigger);
+      const caption = control?.caption;
       const source = catalogSource(scope, harness, caption);
       if (harness && caption) catalogs.observeIdentity(source, scope, harness, caption);
       let view = views.get(card);
@@ -200,6 +203,7 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       const base = {
         // The open slider belongs to this model on this Host. Identity evidence may change while it is open.
         trigger, chipParent: trigger, modelKey: JSON.stringify([scope, model]), modelLabel: model, marks,
+        ...(control?.roleName && { webRoleName: control.roleName }),
         busy: trigger.disabled || trigger.getAttribute("aria-busy") === "true",
       };
       if (!opened) {
@@ -268,17 +272,17 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       cache.tiers.set(model, catalogOptions);
       marks.push([thinking, "card"], [heading, "hidden"], [opener, "row"]);
       for (const button of rows.targets.values()) marks.push([button, "hidden"]);
-      const harnessTitle = () => trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]')?.getAttribute("title");
-      const originalHarnessTitle = harnessTitle();
       let submitted = false;
       result.push({
         ...base, busy: refreshing || base.busy, marks, tiers: normalizeTiers(rows.options, rows.current?.id), sliderParent: optionsParent, webPortal: portal,
         ...(!group && { focusFrom: [trigger, opener] }),
         selectTier(id) {
+          const freshControl = readWebHarness(trigger);
           if (refreshing || submitted || !rows.targets.has(id) || trigger.disabled || trigger.getAttribute("aria-disabled") === "true" ||
               trigger.getAttribute("aria-label") !== triggerLabel || trigger.closest("[data-composer-card]") !== card ||
               trigger.closest("[data-conversation-session]") !== sessionNode || sessionNode.getAttribute("data-conversation-session") !== session ||
-              resolveHarness() !== harness || harnessTitle() !== originalHarnessTitle || trigger.getAttribute("aria-expanded") !== "true" ||
+              resolveHarness(freshControl) !== harness || freshControl?.title !== control?.title || freshControl?.caption !== caption ||
+              trigger.getAttribute("aria-expanded") !== "true" ||
               trigger.getAttribute("aria-controls") !== portalId || portal.parentElement !== document.body || document.getElementById(portalId) !== portal ||
               optionsParent.parentElement !== thinking || thinking.parentElement !== portal || opener.firstElementChild?.textContent !== model ||
               trigger.getAttribute("aria-busy") !== "false" || portal.getAttribute("aria-busy") !== "false") return;

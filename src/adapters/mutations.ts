@@ -1,4 +1,4 @@
-import { editorSelector as editor, isSessionRow, isWebModelButton, ownSelector, sessionRows } from "./types";
+import { editorSelector as editor, isSessionRow, isWebModelButton, ownSelector, sessionRows, webHarnessButton } from "./types";
 
 export type Surface = "A" | "B" | "C";
 type Scope = "picker" | "trigger" | "identity" | "card";
@@ -16,7 +16,7 @@ const discovery = {
 };
 const cToggle = 'button[aria-haspopup="menu"]';
 const modelLabel = /^(?:Select model(?:$|, current )|选择模型(?:$|，当前 ))/;
-const harnessLabel = /^(?:Select Harness(?:$|, current )|选择 Harness(?:$|，当前 ))/;
+const harnessLabel = /^(?:Select Harness(?:$|, current )|选择 Harness(?:$|，当前 )|Select Role or Harness, current Role |选择角色或 Harness，当前角色 )/;
 const cardAttrs = ["aria-haspopup", "aria-label"];
 const identityAttrs = ["data-harness-id", "data-row-key", "data-conversation-session", "data-sidebar-group", "role"];
 const triggerAttrs = ["aria-expanded", "aria-controls"];
@@ -62,7 +62,7 @@ function collect(surface: Surface): Roots {
         if (harnessLabel.test(label)) { add(trigger, "picker"); continue; }
         if (!isWebModelButton(trigger)) continue;
         add(trigger, "picker");
-        add(trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]') ?? null, "picker");
+        add(webHarnessButton(trigger) ?? null, "picker");
         const portal = document.getElementById(trigger.getAttribute("aria-controls") ?? "");
         if (portal?.parentElement === document.body) add(portal, "picker");
       }

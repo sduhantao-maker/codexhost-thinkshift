@@ -10,6 +10,7 @@ export interface PickerSnapshot {
   chipParent: HTMLElement;
   /** The host's visible model name. Desktop shows its canonical form and phones show its short form in place of the element marked "name". */
   modelLabel?: string;
+  webRoleName?: Element;
   sliderParent?: HTMLElement;
   webPortal?: HTMLElement;
   marks: readonly (readonly [Element, Marker])[];
@@ -24,6 +25,10 @@ export const editorSelector = '[contenteditable]:not([contenteditable="false"]),
 export const ownSelector = '[data-mtp-owned], [data-cx-web-ext-mount="model-tier-picker"]';
 export function nativeChildren(parent: Element): Element[] {
   return Array.from(parent.children).filter(child => !child.matches(ownSelector));
+}
+
+export function webHarnessButton(trigger: Element) {
+  return trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"]');
 }
 
 export function isWebModelButton(button: Element) {

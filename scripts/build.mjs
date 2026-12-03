@@ -12,16 +12,18 @@ const parsed = parseHostExtensionManifest(JSON.parse(await readFile(path.join(ro
 if (parsed.state !== "valid") throw new Error(parsed.error);
 const { desktop, web, id, icon, screenshots } = parsed.manifest;
 if (!desktop?.style || !web?.entry || !web.style) throw new Error("Expected Desktop and Web scripts and styles");
+const preview = process.argv.includes("--web-preview");
+const outputRoot = preview ? path.join(root, "dist", "role-preview") : root;
 
 const entries = [
-  [desktop.script, "src/desktop/entry.ts", "iife"],
   [web.entry, "src/web/entry.ts", "esm"],
 ];
+if (!preview) entries.unshift([desktop.script, "src/desktop/entry.ts", "iife"]);
 for (const [file, source, format] of entries) {
   await build({
     absWorkingDir: root,
     entryPoints: [source],
-    outfile: file,
+    outfile: path.join(outputRoot, file),
     format,
     bundle: true,
     platform: "browser",
@@ -30,7 +32,8 @@ for (const [file, source, format] of entries) {
   });
 }
 const css = withWaveMotion(await readFile(path.join(root, "src/core/styles.css"), "utf8"));
-for (const file of [desktop.style, web.style]) await writeFile(path.join(root, file), css);
+for (const file of preview ? [web.style] : [desktop.style, web.style]) await writeFile(path.join(outputRoot, file), css);
+if (preview) process.exit(0);
 
 const resources = [
   ["manifest.json", 128],

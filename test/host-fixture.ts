@@ -53,6 +53,26 @@ export function webHarness() {
   return { api, reclaim: f.reclaim };
 }
 
+export function addWebRoleTrigger(modelTrigger: HTMLButtonElement, name: string, caption: string, chinese = false) {
+  const wrapper = document.createElement("span");
+  wrapper.innerHTML = `<button type="button" aria-haspopup="menu" aria-expanded="false" aria-busy="false">
+    <span data-role-avatar aria-hidden="true" style="width: 24px; height: 24px">
+      <img src="/role-avatar.png" alt="" width="24" height="24" draggable="false" loading="lazy" decoding="async">
+    </span><span class="roleTriggerName"></span></button>`;
+  modelTrigger.parentElement!.after(wrapper);
+  const button = wrapper.querySelector("button")!;
+  const roleName = wrapper.querySelector(".roleTriggerName")!;
+  function retitle(role: string, harness: string) {
+    button.title = `${role} · ${harness}`;
+    button.setAttribute("aria-label", chinese
+      ? `选择角色或 Harness，当前角色 ${role}（${harness}）`
+      : `Select Role or Harness, current Role ${role} (${harness})`);
+    roleName.textContent = role;
+  }
+  retitle(name, caption);
+  return { button, roleName, retitle };
+}
+
 export function pressSliderKeys(container: ParentNode, ...keys: string[]) {
   const track = container.querySelector<HTMLElement>('[role="slider"]')!;
   for (const key of keys) {

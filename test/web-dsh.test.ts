@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readWebHarness } from "../src/adapters/web-catalog";
 import { createWebProbe } from "../src/adapters/web-dsh";
 import { startPicker, webDom } from "../src/adapters/runtime";
-import { pressSliderKeys, webHarness } from "./host-fixture";
+import { addWebRoleTrigger, pressSliderKeys, webHarness } from "./host-fixture";
 
 const en = ["Low", "Medium", "High", "Extra High", "Max", "Ultra"];
 const zh = ["低", "中", "高", "超高", "最大", "极致"];
@@ -475,6 +476,71 @@ it("identifies a local bitmap HarnessSelect without a tree row", () => {
   expect(read(vi.fn())[0]?.tiers).toMatchObject({ currentId: "auto", stops: [{ id: "off" }] });
   wrapper.querySelector("img")!.setAttribute("src", "/harness-icons/pi");
   expect(read(vi.fn())).toEqual([]);
+});
+
+describe("0.33.0 role-bound Harness selectors", () => {
+  it.each([
+    { chinese: false, name: "Lead (Research) · Tools", caption: "Claude Code", levels: en.slice(0, 5), model: "claude-opus-5-5", canonical: "Opus 5.5" },
+    { chinese: true, name: "总控工程师（研究 · 开发）", caption: "Codex", levels: zh, model: "gpt-6.2-sol", canonical: "GPT-6.2 Sol" },
+  ])("uses $caption in $chinese locale with a role and no sidebar identity", ({ chinese, name, caption, levels, model, canonical }) => {
+    const page = fixture("codex", chinese);
+    document.querySelector("[data-row-key]")!.remove();
+    const role = addWebRoleTrigger(page.trigger, name, caption, chinese);
+    const read = createWebProbe(null), warn = vi.fn();
+    page.caption(model, levels[0]!);
+    expect(readWebHarness(page.trigger)).toMatchObject({ caption, role: name, roleName: role.roleName });
+    expect(read(warn)[0]?.webRoleName).toBe(role.roleName);
+    const portal = page.open(levels, levels[0], model);
+    expect(read(warn)[0]?.tiers.stops.map(stop => stop.id)).toEqual(chinese ? ["low", "medium", "high", "xhigh", "max", "ultra"] : ["low", "medium", "high", "xhigh", "max"]);
+
+    run();
+    expect(page.trigger.querySelector(".mtp-model-name")?.textContent).toBe(canonical);
+    expect(portal.querySelector('[role="slider"]')).not.toBeNull();
+    pressSliderKeys(portal, "End", "Enter");
+    expect(page.send.mock.calls).toEqual([[levels.at(-1)]]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("uses only the caption for a custom Harness and keeps it through the pending StateDot", () => {
+    const page = fixture();
+    const role = addWebRoleTrigger(page.trigger, "Editor · QA", "Custom · Models (Beta)");
+    const probe = createWebProbe(null), warn = vi.fn();
+    page.open(["Low", "Ultra"], "Low");
+    expect(readWebHarness(page.trigger)?.caption).toBe("Custom · Models (Beta)");
+    // The role UI can appear before the out-of-date sidebar icon has been removed.
+    expect(probe(warn)[0]?.tiers.stops.map(stop => stop.id)).toEqual(["native-label:Low", "native-label:Ultra"]);
+    role.button.setAttribute("aria-busy", "true");
+    role.button.innerHTML = '<svg data-state="ongoing" aria-hidden="true"></svg>';
+    page.trigger.setAttribute("aria-busy", "true");
+    expect(probe(warn)[0]).toMatchObject({ busy: true, tiers: { currentId: "native-label:Low" } });
+    expect(probe(warn)[0]?.webRoleName).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps native controls on a title/ARIA mismatch and reconciles a valid retitle", async () => {
+    const page = fixture();
+    const role = addWebRoleTrigger(page.trigger, "Lead", "Codex");
+    const portal = page.open();
+    const probe = createWebProbe(null), warn = vi.fn();
+    const before = probe(warn)[0]!;
+    run();
+    expect(portal.querySelector('[role="slider"]')).not.toBeNull();
+
+    role.button.title = "Lead · Claude Code";
+    before.selectTier("high");
+    expect(page.send).not.toHaveBeenCalled();
+    expect(probe(warn)).toEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(portal.querySelector('[role="slider"]')).toBeNull());
+    expect(portal.querySelector('[role="menuitemradio"]')?.hasAttribute("data-cx-ext-model-tier-picker-hidden")).toBe(false);
+
+    role.retitle("Reviewer (Team A)", "Codex");
+    await vi.waitFor(() => expect(portal.querySelector('[role="slider"]')).not.toBeNull());
+    before.selectTier("high");
+    expect(page.send).not.toHaveBeenCalled();
+    pressSliderKeys(portal, "End", "Enter");
+    expect(page.send.mock.calls).toEqual([["Ultra"]]);
+  });
 });
 
 it.each(["recent", "linked"])("uses the exact %s session identity with a vector harness button and observes changes", async kind => {

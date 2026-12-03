@@ -3,9 +3,10 @@ import { createTriggerBadge } from "../core/trigger-badge";
 import { ownSelector, type Marker, type PickerProbe, type PickerSnapshot } from "./types";
 import { createPickerObserver, type Surface } from "./mutations";
 import { keepWebTierFocus } from "./web-tier-focus";
+import { trackWebChipSize } from "./web-chip-size";
 
 type Position = "prepend" | "append";
-interface HostApi {
+export interface HostApi {
   signal: AbortSignal;
   track(dispose: () => void): void;
   dom: { mark(el: Element, name: string): void; unmark(el: Element, name: string): void };
@@ -19,11 +20,12 @@ export interface WebApi extends HostApi {
     mount(parent: HTMLElement, position: Position): { container: HTMLElement; dispose(): void } | undefined;
   };
 }
-interface Mounted { root: HTMLElement; dispose(): void }
+export interface Mounted { root: HTMLElement; dispose(): void }
+export type HostMount = (child: HTMLElement, parent: HTMLElement, position: Position) => Mounted;
 interface HostDom {
   api: HostApi;
   observe: ReturnType<typeof createPickerObserver>;
-  mount(child: HTMLElement, parent: HTMLElement, position: Position): Mounted;
+  mount: HostMount;
 }
 export function desktopDom(api: DesktopApi): HostDom {
   return { api, observe: createPickerObserver(), mount(child, parent, position) {
@@ -126,9 +128,10 @@ function trackWebMenuSize(portal: HTMLElement, trigger: HTMLButtonElement, api: 
   return { portal, get disposed() { return disposed; }, refresh, dispose };
 }
 
-function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: string) => void) {
+function presentPicker(initial: PickerSnapshot, host: HostDom, web: boolean, select: (id: string) => void) {
   let current = initial;
   const chip = createTriggerBadge(initial.tiers);
+  const chipSize = web ? trackWebChipSize(initial.trigger, chip, host.api, host.mount) : undefined;
   // Desktop retains every mounted root until deactivation. Reuse this root when the popover reopens.
   const slot = document.createElement("div");
   slot.className = "mtp-slot";
@@ -169,6 +172,7 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
       slider?.destroy(); slider = undefined;
     }
     chip.update(next.tiers, slider?.previewId);
+    chipSize?.update(next.webRoleName);
     let marksChanged = false;
     for (let i = marks.length - 1; i >= 0; i--) {
       const [el, name] = marks[i]!;
@@ -209,6 +213,7 @@ function presentPicker(initial: PickerSnapshot, host: HostDom, select: (id: stri
     dispose() {
       releaseFocus?.();
       menuSize?.dispose(true);
+      chipSize?.dispose();
       panel?.dispose(); slider?.destroy(); bars?.dispose(); badge?.dispose(); chip.destroy();
       if (!host.api.signal.aborted) for (const [el, name] of marks) host.api.dom.unmark(el, name);
       marks.length = 0;
@@ -260,7 +265,7 @@ export function startPicker(surface: Surface, probe: PickerProbe, host: HostDom)
     for (const next of snapshots) {
       let view = views.get(next.trigger);
       if (!view) {
-        view = presentPicker(next, host, id => select(next.trigger, id));
+        view = presentPicker(next, host, surface === "C", id => select(next.trigger, id));
         views.set(next.trigger, view);
       }
       try { view.update(next, changedNative(next, view.current, records)); }

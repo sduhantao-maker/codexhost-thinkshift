@@ -1,4 +1,5 @@
 import { estimateLevel, normalizeTiers, type TierModel, type TierOption } from "../core/tiers";
+import { webHarnessButton } from "./types";
 
 export interface VerifiedCatalog {
   models?: string;
@@ -185,11 +186,41 @@ export function createCatalogMemory(store: CatalogStore | null | undefined = bro
   return { read, remember, byCaption, closedCatalog, ladders, observeIdentity, persist };
 }
 
-export function harnessCaption(trigger: Element) {
-  const button = trigger.parentElement?.nextElementSibling?.querySelector(':scope > button[aria-haspopup="menu"][title]');
-  const caption = button?.getAttribute("title");
-  const aria = button?.getAttribute("aria-label");
-  if (caption && aria?.includes(caption)) return caption;
+const roleAria = [
+  { prefix: "Select Role or Harness, current Role ", open: " (", close: ")" },
+  { prefix: "选择角色或 Harness，当前角色 ", open: "（", close: "）" },
+];
+
+export interface WebHarnessControl {
+  button: Element;
+  title: string;
+  caption: string;
+  role?: string;
+  roleName?: Element;
+}
+
+export function readWebHarness(trigger: Element): WebHarnessControl | null | undefined {
+  const button = webHarnessButton(trigger);
+  if (!button) return;
+  const title = button.getAttribute("title");
+  const aria = button.getAttribute("aria-label") ?? "";
+  const format = roleAria.find(({ prefix }) => aria.startsWith(prefix));
+  const avatar = button.querySelector(":scope > [data-role-avatar]");
+  if (!format) {
+    if (avatar) return null;
+    if (title === null) return;
+    return title && aria.includes(title) ? { button, title, caption: title } : null;
+  }
+  // Match both templates at the same boundary even when either name contains punctuation from them.
+  const separator = " · ";
+  for (let i = title?.indexOf(separator) ?? -1; title && i !== -1; i = title.indexOf(separator, i + 1)) {
+    const role = title.slice(0, i);
+    const caption = title.slice(i + separator.length);
+    if (!role.trim() || !caption.trim() || aria !== format.prefix + role + format.open + caption + format.close) continue;
+    const name = avatar?.nextElementSibling;
+    return { button, title, caption, role, ...(name?.matches("span") && name.textContent === role && { roleName: name }) };
+  }
+  return null;
 }
 
 export function closedTiers(catalog: VerifiedCatalog | undefined, model: string, label: string, codex: boolean,
