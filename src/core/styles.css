@@ -34,7 +34,8 @@
   box-shadow: 0 12px 40px var(--mtp-shadow);
 }
 :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-search], [data-cx-model-tier-picker-search], [data-cx-ext-model-tier-picker-search]) {
-  display: flex; align-items: center; gap: 7px; min-height: 32px; padding-inline: 10px;
+  /* The Web host zeroes the padding of the input inside its search field with a more specific rule. */
+  display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 10px !important;
   border-radius: 12px; background: var(--mtp-track); color: var(--mtp-muted);
 }
 :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-group], [data-cx-model-tier-picker-group], [data-cx-ext-model-tier-picker-group]) { margin: 10px 7px 4px; color: var(--mtp-muted); font-size: 11px; font-weight: 600; }
@@ -47,6 +48,15 @@
   :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row]):hover:where(:not(:disabled):not([aria-checked="true"])) { background-color: var(--mtp-hover); }
 }
 :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])[aria-checked="true"] { background: var(--mtp-selected); font-weight: 600; }
+/* A model option that shares its row with a favorite button: fill the whole row, so the star sits on the same highlight. */
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :has(> :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])):has(> [aria-pressed]) {
+  border-radius: 10px; transition: background-color 110ms ease-out;
+}
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :has(> :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])):has(> [aria-pressed]) > :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row]) { background-color: transparent; }
+@media (hover: hover) {
+  :is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :has(> :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])):has(> [aria-pressed]):hover:not(:has(> [aria-checked="true"])) { background-color: var(--mtp-hover); }
+}
+:is([data-mtp-card], [data-cx-model-tier-picker-card], [data-cx-ext-model-tier-picker-card]) :has(> :is([data-mtp-row], [data-cx-model-tier-picker-row], [data-cx-ext-model-tier-picker-row])[aria-checked="true"]):has(> [aria-pressed]) { background-color: var(--mtp-selected); }
 
 .mtp-slider { --mtp-first-stop: 46px; min-width: 0; color: var(--mtp-fg); font: inherit; container-type: inline-size; }
 .mtp-slider *, .mtp-slider { box-sizing: border-box; }
