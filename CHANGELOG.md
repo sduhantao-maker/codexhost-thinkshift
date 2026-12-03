@@ -1,5 +1,22 @@
 # 更新日志 / Changelog
 
+## 0.2.5
+
+- 修复 codexhost 0.33.0 加入“角色”后插件失效：绑定角色时，输入框曾只剩宿主原样的模型名。现在电脑和手机上的信号格、规范模型名、档位徽标和滑杆都恢复正常。
+- 手机工具栏改为按实际剩余空间自动分配：
+  - 先保证模型完整名字。必要时去掉信号格，档位徽标仍显示档位。
+  - 再让角色按钮依次让位：去掉头像，然后改用简称（例如“总控工程师”显示为“总控”），最后截断。角色按钮不会只剩头像。
+  - 有空余时补回箭头。
+  - 模型按钮至少保留信号格宽度，保证点得到。
+- 角色按钮的悬停提示和无障碍名称保持完整角色名。电脑端单行布局不变。Codex Desktop 不受影响。
+- Fixed ThinkShift stopping on codexhost 0.33.0 when a session is bound to a Role, where the composer fell back to the host’s plain model name. Signal bars, canonical model names, tier badges and the slider now work again on both desktop and phones.
+- The phone toolbar now allocates width automatically from the actual remaining space:
+  - Keeps the full model name first, hiding the signal bars only when needed while the tier badge still shows the tier.
+  - Steps the Role button down in order: drops its avatar, switches to a short name (such as “总控” for “总控工程师”), and finally truncates. The Role button never collapses to avatar-only.
+  - Restores the chevron when room remains.
+  - Keeps at least the signal bar width on the model button so it stays tappable.
+- The Role button’s tooltip and accessible name keep the full role name. Desktop keeps its single-row layout. Codex Desktop is unchanged.
+
 ## 0.2.4
 
 - 输入框上的模型按钮现在统一显示规范模型名，不再随 API、订阅或代理来源各写各的：Web 电脑端和 Codex Desktop 外部 Harness 会话显示规范全名（例如 `claude-opus-5-5`、`Claude Opus 5.5`、`claude-team / claude-opus-5-5`、`us.anthropic.claude-opus-5-5-v1:0` 与 `claude-opus-5-5@20261001` 均显示为 `Opus 5.5`，`claude-opus-5-5[1m]` 显示为 `Opus 5.5 (1M)`，`openai-codex / gpt-6.2-astra` 显示为 `GPT-6.2 Astra`，`gpt-5.6-luna~fast` 与 `openai-codex / gpt-5.6-luna (Fast)` 均显示为 `GPT-5.6 Luna (Fast)`，`DeepSeek / DeepSeek-V4.1-Flash` 显示为 `DeepSeek V4.1 Flash`，`gemini-2.5-pro` 显示为 `Gemini 2.5 Pro`，`grok-4`、`kimi-k2`、`glm-4.6` 分别显示为 `Grok 4`、`Kimi K2`、`GLM-4.6`）。认不出的名字只去掉提供方路径，其余原样保留。
