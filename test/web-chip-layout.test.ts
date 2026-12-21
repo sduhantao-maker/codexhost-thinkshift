@@ -186,6 +186,7 @@ describe("trackWebChipSize role measurement invariance", () => {
     avatarLayoutWidth?: number;
     roleText?: string;
     noCanvas?: boolean;
+    roleSeatOutOfFlow?: boolean;
   }) {
     const {
       canvasRoleWidth,
@@ -194,6 +195,7 @@ describe("trackWebChipSize role measurement invariance", () => {
       avatarLayoutWidth = 24,
       roleText = "Code Reviewer",
       noCanvas = false,
+      roleSeatOutOfFlow = false,
     } = options;
     const measured: string[] = [];
     let pendingFrame: FrameRequestCallback | undefined;
@@ -249,6 +251,8 @@ describe("trackWebChipSize role measurement invariance", () => {
     const roleAvatar = root.querySelector<HTMLElement>("[data-role-avatar]")!;
     const roleName = root.querySelector<HTMLElement>(".role-name")!;
     roleName.textContent = roleText;
+    // CodexHost 0.52 pins the Harness seat at the end of the phone toolbar and hides the role name.
+    if (roleSeatOutOfFlow) menuRoot.style.position = "absolute";
 
     const harness = webHarness();
     const dom = webDom(harness.api);
@@ -381,6 +385,15 @@ describe("trackWebChipSize role measurement invariance", () => {
     expect(toolbar.measured).toContain("代码\u3000审查员");
     expect(toolbar.measured).toContain("代码\u3000审查");
     expect(toolbar.measured.some(text => text.includes("代码 审查"))).toBe(false);
+    toolbar.dispose();
+  });
+
+  it("leaves a role seat that the host pins outside the toolbar flow to the host", () => {
+    const toolbar = setupPhoneToolbar({ canvasRoleWidth: 86.15, domFullRoleWidth: 44, domNoAvatarRoleWidth: 44, roleSeatOutOfFlow: true });
+    for (const budget of [120, 240, 120]) {
+      expect(toolbar.runAt(budget).roleLevel).toBeUndefined();
+      expect(toolbar.roleTouched()).toBe(false);
+    }
     toolbar.dispose();
   });
 });

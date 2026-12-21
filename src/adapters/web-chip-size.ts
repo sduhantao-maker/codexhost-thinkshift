@@ -49,6 +49,16 @@ function collectFlowChildren(parent: Element, out: Element[], includeHidden: boo
   }
 }
 
+// CodexHost 0.52 pins the Harness seat at the end of the phone toolbar, outside its flow, and shows
+// the role avatar alone. Such a role takes no width from the model and is left to the host.
+function outOfFlow(el: Element, stop: Element | null) {
+  for (let node: Element | null = el; node && node !== stop; node = node.parentElement) {
+    const { position } = getComputedStyle(node);
+    if (position === "absolute" || position === "fixed") return true;
+  }
+  return false;
+}
+
 function availableTriggerWidth(trigger: HTMLElement, scrollport: HTMLElement) {
   const scrollStyle = getComputedStyle(scrollport);
   if (scrollStyle.display === "none" || scrollStyle.display === "contents") return undefined;
@@ -257,7 +267,8 @@ export function trackWebChipSize(
     let roleWidths: PhoneRoleWidths | undefined;
     let roleBorder = 0;
     let shortText = "";
-    if (roleName && roleButton) {
+    if (roleName && roleButton && outOfFlow(roleButton, row)) resetRole();
+    else if (roleName && roleButton) {
       const roleStyle = getComputedStyle(roleButton);
       roleBorder = horizontalBorder(roleStyle);
       const currentRoleWidth = roleButton.getBoundingClientRect().width;
