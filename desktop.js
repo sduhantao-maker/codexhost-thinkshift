@@ -1494,6 +1494,13 @@
       out.push(child);
     }
   }
+  function outOfFlow(el, stop) {
+    for (let node = el; node && node !== stop; node = node.parentElement) {
+      const { position } = getComputedStyle(node);
+      if (position === "absolute" || position === "fixed") return true;
+    }
+    return false;
+  }
   function availableTriggerWidth(trigger, scrollport) {
     const scrollStyle = getComputedStyle(scrollport);
     if (scrollStyle.display === "none" || scrollStyle.display === "contents") return void 0;
@@ -1685,7 +1692,8 @@
       let roleWidths;
       let roleBorder = 0;
       let shortText = "";
-      if (roleName && roleButton) {
+      if (roleName && roleButton && outOfFlow(roleButton, row)) resetRole();
+      else if (roleName && roleButton) {
         const roleStyle = getComputedStyle(roleButton);
         roleBorder = horizontalBorder(roleStyle);
         const currentRoleWidth = roleButton.getBoundingClientRect().width;

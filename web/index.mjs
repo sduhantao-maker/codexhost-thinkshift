@@ -377,12 +377,14 @@ function harnessId(control, session) {
   }
   return ids.size > 1 ? null : [...ids][0];
 }
+var listIndicator = '[aria-hidden="true"]:empty:not([role]):not([tabindex])';
 function readRows(parent, harness, locale, captionUltra) {
   const rows = [];
   const labels = /* @__PURE__ */ new Set();
   const keys = /* @__PURE__ */ new Set(), aliases = /* @__PURE__ */ new Set();
   let current;
   for (const button2 of nativeChildren(parent)) {
+    if (button2.matches(listIndicator)) continue;
     if (!(button2 instanceof HTMLButtonElement) || !button2.matches('[role="menuitemradio"]')) return;
     const nativeLabel = button2.querySelector(":scope > span:first-child > span:only-child")?.textContent;
     const visibleLabel = nativeLabel?.normalize("NFC").trim().replace(/\s+/g, " ");
@@ -419,6 +421,7 @@ function styleModelPanel(group, portalId, cache, marks) {
   if (search) marks.push([search, "search"]);
   const titles = [];
   for (const row of nativeChildren(list)) {
+    if (row.matches(listIndicator)) continue;
     const model = row.querySelector(':scope > button[role="menuitemradio"][title]');
     if (!row.matches('[role="none"]') || !model) return false;
     titles.push(model.getAttribute("title"));
@@ -568,7 +571,7 @@ function createWebProbe(store) {
         continue;
       }
       const emptyMessage = zh ? "\u5F53\u524D\u6A21\u578B\u672A\u63D0\u4F9B\u63A8\u7406\u7B49\u7EA7\u3002" : "This model provides no reasoning effort levels.";
-      const children = nativeChildren(optionsParent);
+      const children = nativeChildren(optionsParent).filter((child) => !child.matches(listIndicator));
       const only = children[0];
       if (children.length === 1 && only?.matches("div:not([role])") && !only.childElementCount && (locale === "other" || only.textContent === emptyMessage)) {
         cache.tiers.delete(model);
@@ -1757,6 +1760,13 @@ function collectFlowChildren(parent, out, includeHidden) {
     out.push(child);
   }
 }
+function outOfFlow(el, stop) {
+  for (let node = el; node && node !== stop; node = node.parentElement) {
+    const { position } = getComputedStyle(node);
+    if (position === "absolute" || position === "fixed") return true;
+  }
+  return false;
+}
 function availableTriggerWidth(trigger, scrollport) {
   const scrollStyle = getComputedStyle(scrollport);
   if (scrollStyle.display === "none" || scrollStyle.display === "contents") return void 0;
@@ -1948,7 +1958,8 @@ function trackWebChipSize(trigger, chip, api, mount) {
     let roleWidths;
     let roleBorder = 0;
     let shortText = "";
-    if (roleName && roleButton) {
+    if (roleName && roleButton && outOfFlow(roleButton, row)) resetRole();
+    else if (roleName && roleButton) {
       const roleStyle = getComputedStyle(roleButton);
       roleBorder = horizontalBorder(roleStyle);
       const currentRoleWidth = roleButton.getBoundingClientRect().width;
