@@ -1,5 +1,12 @@
 # 更新日志 / Changelog
 
+## 0.2.7
+
+- 修复 CodexHost 0.51.0 起打开模型菜单时不显示滑杆、仍是原生「思考强度」列表的问题（[#2](https://github.com/sduhantao-maker/codexhost-thinkshift/issues/2)）。0.51.0 在档位列表和模型列表开头各加了一个空的滑动高亮指示条，插件现在会跳过它，滑杆和模型列表样式恢复正常。感谢 @zhouxin916336322-glitch 的详细报告和定位。
+- 适配 CodexHost 0.52.0 的手机工具栏：宿主把角色按钮固定在发送按钮旁、只显示头像。插件不再改动这个角色按钮，模型按钮按实际剩余宽度显示名字和档位。
+- Fixed the slider missing from the model menu since CodexHost 0.51.0, which still opened the native thinking list ([#2](https://github.com/sduhantao-maker/codexhost-thinkshift/issues/2)). CodexHost 0.51.0 starts the tier list and the model list with an empty sliding highlight indicator; the plugin now skips it, so the slider and the model list styles are back. Thanks to @zhouxin916336322-glitch for the detailed report and diagnosis.
+- Adapted to the CodexHost 0.52.0 phone toolbar, which pins the Role button beside the send button and shows only its avatar. The plugin leaves that Role button alone, and the model button sizes its name and tier to the space actually left.
+
 ## 0.2.6
 
 - 修复 Web 模型列表的两处显示问题（[#1](https://github.com/sduhantao-maker/codexhost-thinkshift/issues/1)）：选中行的高亮只盖住模型名，右侧星标另有一块浅色底；搜索框的占位文字贴着输入框左边缘。现在选中和悬停的底色铺满整行，星标和模型名在同一块高亮里；搜索框保留左右留白，不再被宿主样式清零。
