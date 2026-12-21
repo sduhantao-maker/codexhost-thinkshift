@@ -369,6 +369,37 @@ it("reads the 0.28.1 translucent thinking and model menus without marking their 
   expect(surface.firstElementChild).toBe(thinkingMaterial);
 });
 
+it("reads the 0.51 thinking options and model list that start with a sliding highlight indicator", () => {
+  const page = fixture("codex", true);
+  const portal = page.open(zh, "高");
+  const surface = portal.firstElementChild!;
+  const indicator = () => {
+    const span = document.createElement("span");
+    span.className = "native-list-highlight";
+    span.setAttribute("aria-hidden", "true");
+    return span;
+  };
+  const optionsIndicator = indicator();
+  surface.children[1]!.prepend(optionsIndicator);
+  const group = page.models(["Example", "Other"]);
+  const listIndicator = indicator();
+  group.querySelector('[role="menu"]')!.prepend(listIndicator);
+  const host = run();
+  expect(surface.querySelector(".mtp-track")?.getAttribute("aria-valuenow")).toBe("2");
+  expect(group.hasAttribute("data-cx-ext-model-tier-picker-card")).toBe(true);
+  for (const span of [optionsIndicator, listIndicator]) {
+    expect([...span.attributes].map(attribute => attribute.name)).toEqual(["class", "aria-hidden"]);
+  }
+  pressSliderKeys(surface, "End", "Enter");
+  expect(page.send.mock.calls).toEqual([["极致"]]);
+  host.reclaim();
+  // A model without reasoning levels keeps the host's message after the indicator, without a warning.
+  const warn = vi.fn();
+  page.open([], "").firstElementChild!.children[1]!.prepend(indicator());
+  createWebProbe(null)(warn);
+  expect(warn).not.toHaveBeenCalled();
+});
+
 it("reanchors only the open Web portal after mounting, resizing, rebuilding or restoring its rows", async () => {
   const observers = new Map<Element, () => void>();
   vi.stubGlobal("ResizeObserver", class {

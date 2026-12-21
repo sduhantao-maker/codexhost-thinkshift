@@ -67,12 +67,16 @@ function harnessId(control: ReturnType<typeof readWebHarness>, session: string) 
   return ids.size > 1 ? null : [...ids][0];
 }
 
+// 0.51 SlidingListHighlight starts the thinking options and the model list with an empty indicator.
+const listIndicator = '[aria-hidden="true"]:empty:not([role]):not([tabindex])';
+
 function readRows(parent: Element, harness: string | undefined, locale: string, captionUltra: boolean) {
   const rows: { button: HTMLButtonElement; option: TierOption }[] = [];
   const labels = new Set<string>();
   const keys = new Set<string>(), aliases = new Set<string>();
   let current: TierOption | undefined;
   for (const button of nativeChildren(parent)) {
+    if (button.matches(listIndicator)) continue;
     if (!(button instanceof HTMLButtonElement) || !button.matches('[role="menuitemradio"]')) return;
     const nativeLabel = button.querySelector(":scope > span:first-child > span:only-child")?.textContent;
     const visibleLabel = nativeLabel?.normalize("NFC").trim().replace(/\s+/g, " ");
@@ -112,6 +116,7 @@ function styleModelPanel(group: Element, portalId: string, cache: VerifiedCatalo
   if (search) marks.push([search, "search"]);
   const titles: string[] = [];
   for (const row of nativeChildren(list)) {
+    if (row.matches(listIndicator)) continue;
     const model = row.querySelector(':scope > button[role="menuitemradio"][title]');
     if (!row.matches('[role="none"]') || !model) return false;
     titles.push(model.getAttribute("title")!);
@@ -252,7 +257,7 @@ export function createWebProbe(store?: CatalogStore | null): PickerProbe {
       if (group && (!group.matches('[role="group"]') || opener.getAttribute("aria-controls") !== portalId.slice(0, -5) + "-models" ||
           !styleModelPanel(group, portalId, cache, marks))) { fail(); continue; }
       const emptyMessage = zh ? "当前模型未提供推理等级。" : "This model provides no reasoning effort levels.";
-      const children = nativeChildren(optionsParent);
+      const children = nativeChildren(optionsParent).filter(child => !child.matches(listIndicator));
       const only = children[0];
       if (children.length === 1 && only?.matches("div:not([role])") && !only.childElementCount &&
           (locale === "other" || only.textContent === emptyMessage)) {
